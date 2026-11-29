@@ -46,3 +46,11 @@ test('anime with source id and IMDb keeps its source metadata for exact episode 
  let metadataId;const checked=[];const api=createAvailabilityApi({inspect:async item=>{checked.push(item);return {state:'available'};},animeDetail:async id=>{metadataId=id;return {imdbId:'tt0875778',playbackType:'series',episodes:[{season:1,episode:1,sourceSeason:2,sourceEpisode:3}]};}});
  const result=await call(api,[{kind:'anime',id:'mal:1589',imdbId:'tt0875778'}]);assert.equal(result.body.results[0].state,'available');assert.equal(metadataId,'mal:1589');assert.deepEqual(checked,[{kind:'series',id:'tt0875778',season:2,episode:3}]);
 });
+
+
+test('suspending a provider invalidates only its evidence and preserves other shared cache hits',async()=>{
+ let checks=0;const at=Date.now();const store={get:async key=>({state:'available',provider:key.includes('tt1111111')?'latadd':'deepflix',checkedAt:at,expires:at+3600000,staleUntil:at+86400000}),set:async()=>{}};
+ const api=createAvailabilityApi({store,excludedProviders:['latadd'],inspect:async()=>{checks++;return {state:'empty'};}});
+ const result=await call(api,[{kind:'movie',id:'tt1111111'},{kind:'movie',id:'tt2222222'}]);
+ assert.equal(result.body.results[0].state,'empty');assert.equal(result.body.results[1].state,'available');assert.equal(result.body.results[1].cached,true);assert.equal(checks,1);
+});

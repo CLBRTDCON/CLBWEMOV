@@ -20,9 +20,9 @@ test('existing account session unlocks both providers, no new code and revoked s
 });
 
 
-test('production availability finds a title exclusive to LAT-ADD after Latinobrid returns empty',async()=>{
+test('availability does not query suspended LAT-ADD even when it is configured',async()=>{
  const queried=[];
- const api=createAddonsLocalApi({deployed:true,load:async()=>({latinobrid:'https://example.com/latin/manifest.json',latadd:manifest}),request:async url=>{queried.push(String(url).includes('private-latadd')?'latadd':'latinobrid');return {response:response({streams:String(url).includes('private-latadd')?[{name:'1080p Latino',url:video}]:[]})};}});
- assert.deepEqual(await api.inspect({kind:'movie',id:'tt34890576'}),{state:'available',provider:'latadd'});
- assert.deepEqual(queried,['latinobrid','latadd']);
+ const api=createAddonsLocalApi({deployed:true,load:async()=>({latinobrid:'https://example.com/latin/manifest.json',latadd:manifest}),request:async url=>{const latadd=String(url).includes('private-latadd');queried.push(latadd?'latadd':String(url).includes('homelabx')?'deepflix':'latinobrid');if(latadd)throw Error('Suspended provider must not be queried');return {response:response({streams:[]})};}});
+ assert.deepEqual(await api.inspect({kind:'movie',id:'tt34890576'}),{state:'empty'});
+ assert.deepEqual(queried,['latinobrid','deepflix']);
 });

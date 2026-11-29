@@ -1,5 +1,5 @@
 // Cache evidence from server-side source queries, never temporary media links.
-export function createAvailabilityApi({inspect,animeDetail,deployed=false,now=Date.now,store,namespace=async()=> 'local-v2',onError=()=>{},background=task=>{void task;}}={}){
+export function createAvailabilityApi({inspect,animeDetail,excludedProviders=[],deployed=false,now=Date.now,store,namespace=async()=> 'local-v2',onError=()=>{},background=task=>{void task;}}={}){
  const cache=new Map(),pending=new Map(),queue=[],contexts=new Map(),retryAfter=new Map();let running=0,timer;
  const freshMs={available:4*3600000,empty:15*60000,unknown:30000},staleMs=24*3600000;
  function pump(){while(running<2&&queue.length){const task=queue.shift();running++;task().finally(()=>{running--;pump();});}}
@@ -23,6 +23,7 @@ export function createAvailabilityApi({inspect,animeDetail,deployed=false,now=Da
  }
  async function check(item){const clean=canonical(item),key=await namespace()+':'+JSON.stringify(clean);contexts.set(key,clean);if(contexts.size>5000)contexts.delete(contexts.keys().next().value);
   let old=cache.get(key);if(!old&&store)try{old=await store.get(key);if(old)cache.set(key,old);}catch(e){onError(e);}
+  if(excludedProviders.includes(old?.provider))old=null;
   if(old?.expires>now())return answer(old,true);
   if(old?.state==='available'&&old.staleUntil>now()){if(!(retryAfter.get(key)>now()))background(refresh(key,clean,old));return answer(old,true,true);}
   return refresh(key,clean,old);
