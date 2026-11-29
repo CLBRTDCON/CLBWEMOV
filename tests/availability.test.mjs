@@ -36,3 +36,13 @@ test('browser applies each streamed availability result before response completi
 test('browser retries an unknown result after its short TTL rather than hiding it forever',async()=>{
  let clock=1000,calls=0;const ctx={Map,Set,URL,JSON,AbortSignal,Date:{now:()=>clock},location:{pathname:'/series'},fetch:async()=>({ok:true,json:async()=>({results:[{state:++calls===1?'unknown':'available'}]})})};ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(await readFile(new URL('../public/availability-filter.js',import.meta.url),'utf8'),ctx);const item={kind:'series',id:'tt0086817'},container={isConnected:true};ctx.CLBAvailability.track(container,[item],()=>{});await new Promise(setImmediate);assert.equal(ctx.CLBAvailability.failed([item]),true);clock+=30001;ctx.CLBAvailability.track(container,[item],()=>{});await new Promise(setImmediate);assert.equal(ctx.CLBAvailability.has(item),true);assert.equal(calls,2);
 });
+
+test('anime with IMDb identity checks source availability without calling the MAL/Kitsu metadata endpoint',async()=>{
+ const checked=[];let metadataCalls=0;const api=createAvailabilityApi({inspect:async item=>{checked.push(item);return {state:'available',provider:'deepflix'};},animeDetail:async()=>{metadataCalls++;throw Error('IMDb is not a MAL/Kitsu identifier');}});
+ const result=await call(api,[{kind:'anime',id:'tt0875778'}]);assert.equal(result.body.results[0].state,'available');assert.equal(metadataCalls,0);assert.deepEqual(checked,[{kind:'series',id:'tt0875778',season:1,episode:1}]);
+});
+
+test('anime with source id and IMDb keeps its source metadata for exact episode numbering',async()=>{
+ let metadataId;const checked=[];const api=createAvailabilityApi({inspect:async item=>{checked.push(item);return {state:'available'};},animeDetail:async id=>{metadataId=id;return {imdbId:'tt0875778',playbackType:'series',episodes:[{season:1,episode:1,sourceSeason:2,sourceEpisode:3}]};}});
+ const result=await call(api,[{kind:'anime',id:'mal:1589',imdbId:'tt0875778'}]);assert.equal(result.body.results[0].state,'available');assert.equal(metadataId,'mal:1589');assert.deepEqual(checked,[{kind:'series',id:'tt0875778',season:2,episode:3}]);
+});

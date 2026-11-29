@@ -23,7 +23,7 @@ export function createLataddRelay({access,configuration,request,now=Date.now,pro
     if(![200,206].includes(up.statusCode))throw Object.assign(Error(),{code:'SOURCE_HTTP'});
     if(! /^(video\/|audio\/|application\/(octet-stream|binary|mp4))/i.test(up.headers['content-type']||''))throw Object.assign(Error(),{code:'SOURCE_MIME'});
     const headers={'Content-Type':up.headers['content-type']||'application/octet-stream','Cache-Control':'private, no-store','Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
-    for(const h of ['content-length','content-range'])if(up.headers[h])headers[h]=up.headers[h];
+    for(const [input,output] of [['content-length','Content-Length'],['content-range','Content-Range']])if(up.headers[input])headers[output]=up.headers[input];
     if(req.method==='HEAD'){res.writeHead(up.statusCode,headers);res.end();return;}
     if(up.statusCode!==206)throw Object.assign(Error(),{code:'SOURCE_RANGE'});
     const data=await readLimited(up,3*1024*1024);if(abort.signal.aborted)return;

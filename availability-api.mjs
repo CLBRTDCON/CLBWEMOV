@@ -4,13 +4,13 @@ export function createAvailabilityApi({inspect,animeDetail,deployed=false,now=Da
  const freshMs={available:4*3600000,empty:15*60000,unknown:30000},staleMs=24*3600000;
  function pump(){while(running<2&&queue.length){const task=queue.shift();running++;task().finally(()=>{running--;pump();});}}
  function identity(item){const id=item.imdbId||item.id;return /^tt\d{5,12}$/.test(id||'')?{kind:item.kind==='movie'?'movie':'series',id,...(item.kind==='movie'?{}:{season:1,episode:1})}:null;}
- const canonical=item=>({kind:item.kind,id:item.imdbId||item.id});
+ const canonical=item=>({kind:item.kind,id:item.kind==='anime'?item.id:item.imdbId||item.id});
  const answer=(record,cached=false,stale=false)=>({state:record.state,checkedAt:record.checkedAt,cached,stale});
  async function refresh(key,item,old){
   if(pending.has(key))return pending.get(key);if(queue.length>=100)return {state:'unknown'};
   const task=new Promise(resolve=>{queue.push(async()=>{
    let value={state:'unknown'};
-   try{let context=identity(item);if(item.kind==='anime'){const info=await animeDetail(item.id);const ep=info.episodes?.find(e=>!e.locked&&!e.upcoming&&e.season>0)||info.episodes?.find(e=>!e.locked&&!e.upcoming);const id=ep?.imdbId||info.imdbId;context=/^tt\d{5,12}$/.test(id||'')?{id,kind:info.playbackType==='movie'?'movie':'series',...(info.playbackType==='movie'?{}:{season:ep?.sourceSeason??ep?.season??1,episode:ep?.sourceEpisode??ep?.episode??1})}:null;}if(context)value=await inspect(context);}catch{}
+   try{let context=identity(item);if(item.kind==='anime'&&!/^tt\d{5,12}$/.test(item.id)){const info=await animeDetail(item.id);const ep=info.episodes?.find(e=>!e.locked&&!e.upcoming&&e.season>0)||info.episodes?.find(e=>!e.locked&&!e.upcoming);const id=ep?.imdbId||info.imdbId;context=/^tt\d{5,12}$/.test(id||'')?{id,kind:info.playbackType==='movie'?'movie':'series',...(info.playbackType==='movie'?{}:{season:ep?.sourceSeason??ep?.season??1,episode:ep?.sourceEpisode??ep?.episode??1})}:null;}if(context)value=await inspect(context);}catch{}
    if(!['available','empty'].includes(value.state))value={state:'unknown'};
    const at=now();if(retryAfter.size>=5000)retryAfter.delete(retryAfter.keys().next().value);retryAfter.set(key,at+30000);
    if(value.state==='unknown'&&old?.state==='available'&&old.staleUntil>at){resolve(answer(old,true,true));}
