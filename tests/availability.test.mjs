@@ -54,3 +54,9 @@ test('suspending a provider invalidates only its evidence and preserves other sh
  const result=await call(api,[{kind:'movie',id:'tt1111111'},{kind:'movie',id:'tt2222222'}]);
  assert.equal(result.body.results[0].state,'empty');assert.equal(result.body.results[1].state,'available');assert.equal(result.body.results[1].cached,true);assert.equal(checks,1);
 });
+
+test('a slow first set does not prevent later cached titles in the same visible shelf from appearing',async()=>{
+ const controllers=[];const fast='tt1234567';const ctx={Map,Set,URL,JSON,AbortSignal,TextDecoder,location:{pathname:'/series'},fetch:async(_path,options)=>{const items=JSON.parse(options.body).items;return {ok:true,headers:{get:()=> 'application/x-ndjson'},body:new ReadableStream({start(c){controllers.push(c);const index=items.findIndex(i=>i.id===fast);if(index>=0)c.enqueue(new TextEncoder().encode(JSON.stringify({index,state:'available'})+'\n'));}})};}};ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(await readFile(new URL('../public/availability-filter.js',import.meta.url),'utf8'),ctx);
+ const items=Array.from({length:8},(_,n)=>({kind:'series',id:n===6?fast:'tt'+(2000000+n)}));ctx.CLBAvailability.track({isConnected:true},items,()=>{});
+ try{await new Promise(setImmediate);assert.equal(ctx.CLBAvailability.has(items[6]),true);assert.equal(ctx.CLBAvailability.pending(items.slice(0,6)),true);}finally{for(const c of controllers)c.close();}
+});
