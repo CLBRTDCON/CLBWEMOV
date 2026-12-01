@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {serveAccess} from '../web-access.mjs';
+import {createProviderHealth,visitorKey} from '../provider-health.mjs';
+import {createAvailabilityApi} from '../availability-api.mjs';
+import {createAccessApi} from '../access-api.mjs';
+function response(){return {headers:{},getHeader(k){return this.headers[k.toLowerCase()];},setHeader(k,v){this.headers[k.toLowerCase()]=v;},writeHead(s,h={}){this.status=s;for(const[k,v]of Object.entries(h))this.setHeader(k,v);},end(v){this.body=v;}};}
+const env={VERCEL:'1',VERCEL_URL:'clb-test.vercel.app'};
+test('public mode lets opted-in responses use the CDN; private mode and errors never do',()=>{
+ let r=response();assert.equal(serveAccess({headers:{host:env.VERCEL_URL},url:'/app.js'},r,env),true);
+ r.writeHead(200,{'Cache-Control':'no-cache','Vercel-CDN-Cache-Control':'public, s-maxage=60'});assert.equal(r.headers['vercel-cdn-cache-control'],'public, s-maxage=60');assert.equal(r.headers['cache-control'],'no-cache');
+ r=response();serveAccess({headers:{host:env.VERCEL_URL},url:'/app.js'},r,env);r.writeHead(200,{'Cache-Control':'public'});assert.equal(r.headers['cache-control'],'private, no-store');
+ r=response();serveAccess({headers:{host:env.VERCEL_URL},url:'/api/catalog?x'},r,env);r.setHeader('Vercel-CDN-Cache-Control','public, s-maxage=60');r.writeHead(502,{});assert.equal(r.headers['vercel-cdn-cache-control'],'private, no-store');
+ const auth={...env,CLB_REQUIRE_AUTH:'true',CLB_ACCESS_USER:'u',CLB_ACCESS_PASSWORD:'p'};
+ r=response();serveAccess({headers:{host:env.VERCEL_URL,authorization:'Basic '+Buffer.from('u:p').toString('base64')},url:'/app.js'},r,auth);r.writeHead(200,{'Vercel-CDN-Cache-Control':'public, s-maxage=60'});assert.equal(r.headers['vercel-cdn-cache-control'],'private, no-store');assert.equal(r.headers['cache-control'],'private, no-store');
+});
+test('a source that keeps failing is skipped for a while and shared through the store',async()=>{
+ let time=1000;const flags=new Map();const store={async flag(k,v){flags.set(k,v);},async flagged(k){return flags.get(k)||null;}};
+ const health=createProviderHealth({store,now:()=>time,threshold:2,downMs:120000});
+ assert.equal(await health.down('deepflix'),false);await health.fail('deepflix');assert.equal(await health.down('deepflix'),false);await health.fail('deepflix');assert.equal(await health.down('deepflix'),true);
+ const other=createProviderHealth({store,now:()=>time});assert.equal(await other.down('deepflix'),true);
+ time+=121000;assert.equal(await other.down('deepflix'),false);
+ health.ok('latinobrid');await health.fail('latinobrid');assert.equal(await health.down('latinobrid'),false);
+});
+test('cached availability is always answered; only new checks consume the visitor budget',async()=>{
+ let allowed=true,inspected=0;const api=createAvailabilityApi({limiter:async()=>allowed,inspect:async()=>{inspected++;return {state:'available'};}});
+ const call=async ids=>{let out;await api({method:'POST',url:'/api/availability/check',headers:{origin:'http://h',host:'h','content-type':'application/json'},async *[Symbol.asyncIterator](){yield JSON.stringify({items:ids.map(id=>({kind:'movie',id}))});}},{writeHead(){},end(b){out=JSON.parse(b);}});return out.results;};
+ assert.equal((await call(['tt1000001']))[0].state,'available');allowed=false;
+ assert.equal((await call(['tt1000001']))[0].state,'available');
+ const limited=(await call(['tt1000002']))[0];assert.equal(limited.state,'unknown');assert.equal(limited.limited,true);assert.equal(inspected,1);
+});
+test('failed admin logins from one visitor do not lock out another visitor',async()=>{
+ const data={codes:{},sessions:{},attempts:{}};const store={async update(fn){return fn(data);}};const a=createAccessApi({env:{},store});
+ const login=async ip=>{let status;const body=JSON.stringify({password:'wrong-password'});await a.api({method:'POST',url:'/api/access/login',headers:{host:'h',origin:'http://h','content-type':'application/json','x-real-ip':ip},async *[Symbol.asyncIterator](){yield body;}},{setHeader(){},writeHead(s){status=s;},end(){}});return status;};
+ for(let i=0;i<10;i++)await login('203.0.113.9');assert.equal(await login('203.0.113.9'),429);
+ assert.notEqual(await login('198.51.100.7'),429);
+ assert.notEqual(visitorKey({headers:{'x-real-ip':'1.1.1.1'}}),visitorKey({headers:{'x-real-ip':'1.1.1.2'}}));
+});

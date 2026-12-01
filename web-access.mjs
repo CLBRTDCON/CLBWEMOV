@@ -28,6 +28,12 @@ export function serveAccess(req,res,env=process.env){
  if(!requireAuth&&new URL(req.url||'/','http://localhost').pathname==='/api/poster')return true;
  const writeHead=res.writeHead;
  res.writeHead=function(status,...args){
+  // Public mode only: responses that explicitly opt in (static files, public metadata) may use Vercel's CDN.
+  // Vercel purges this cache on every deployment. With CLB_REQUIRE_AUTH=true everything stays private.
+  const declared=args[0]&&typeof args[0]==='object'?args[0]['Vercel-CDN-Cache-Control']:undefined;
+  const cdn=String(declared??this.getHeader?.('Vercel-CDN-Cache-Control')??'');
+  if(!requireAuth&&status>=200&&status<300&&/^public\b/.test(cdn))return writeHead.call(this,status,...args);
+  if(this.getHeader?.('Vercel-CDN-Cache-Control'))this.setHeader('Vercel-CDN-Cache-Control','private, no-store');
   if(args[0]&&typeof args[0]==='object')args[0]={...args[0],'Cache-Control':'private, no-store',...(args[0]['Vercel-CDN-Cache-Control']?{'Vercel-CDN-Cache-Control':'private, no-store'}:{})};
   this.setHeader('Cache-Control','private, no-store');return writeHead.call(this,status,...args);
  };

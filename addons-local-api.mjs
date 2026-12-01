@@ -15,7 +15,8 @@ export function addonIdentity(p){const kind=p.get('kind'),id=p.get('id');if(!['m
 export function streamPath(identity){return `/stream/${identity.kind}/${identity.id}${identity.kind==='series'?':'+identity.season+':'+identity.episode:''}.json`;}
 export function manifestBase(value){const u=remoteURL(value,{httpsOnly:true});if(!u.pathname.endsWith('/manifest.json')||u.search)throw Error('Pega el enlace HTTPS completo que termina en /manifest.json; los parámetros de consulta no están admitidos.');u.pathname=u.pathname.slice(0,-'/manifest.json'.length);return u.href.replace(/\/$/,'');}
 export function rewritePlaylist(text,base,ticket){if(!text.trimStart().startsWith('#EXTM3U'))throw Error('La fuente no devolvió una lista HLS.');return text.split(/\r?\n/).map(line=>line.startsWith('#')?line.replace(/URI="([^"]+)"/g,(_m,uri)=>`URI="${ticket(remoteURL(new URL(uri,base).href).href)}"`):line.trim()?ticket(remoteURL(new URL(line.trim(),base).href).href):line).join('\n');}
-export function createAddonsLocalApi({access,deployed=false,request=publicRequest,now=Date.now,load=()=>readFile(privateFile,'utf8').then(JSON.parse).catch(()=>({})),save=async value=>{await mkdir(new URL('.',privateFile),{recursive:true});await writeFile(new URL('./config.tmp',privateFile),JSON.stringify(value),{mode:0o600});await rename(new URL('./config.tmp',privateFile),privateFile);}}={}){
+const healthy={async down(){return false;},async fail(){},ok(){}};
+export function createAddonsLocalApi({access,deployed=false,health=healthy,request=publicRequest,now=Date.now,load=()=>readFile(privateFile,'utf8').then(JSON.parse).catch(()=>({})),save=async value=>{await mkdir(new URL('.',privateFile),{recursive:true});await writeFile(new URL('./config.tmp',privateFile),JSON.stringify(value),{mode:0o600});await rename(new URL('./config.tmp',privateFile),privateFile);}}={}){
  const cache=new Map(),pending=new Map(),tickets=new Map(),slots=[];let active=0,media=0,saving=false;
  async function json(url,timeout=20000){const {response}=await request(url,{httpsOnly:true,signal:AbortSignal.timeout(timeout)});if(response.statusCode!==200){const challenge=response.headers?.['cf-mitigated']==='challenge';const denied=Error('El complemento respondió HTTP '+response.statusCode+'.');denied.code=challenge?'PROVIDER_CHALLENGE':undefined;response.destroy();throw denied;}return JSON.parse((await readLimited(response)).toString('utf8'));}
  const audioCache=new Map();
@@ -91,7 +92,21 @@ export function createAddonsLocalApi({access,deployed=false,request=publicReques
   }catch(error){if(status===200)status=502;body={error:action==='config'?'No se pudo guardar: comprueba que sea tu manifest HTTPS válido, accesible y con recurso stream.':action==='links'||action==='resolve'?clean(error.message):'No se pudo consultar la configuración local.'};}
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));
  };
- api.inspect=async identity=>{const config=await configuration();let failed=false;for(const provider of deployed?['latinobrid','deepflix']:['deepflix','latinobrid','lacartoons']){if(!addonProviders[provider].manifest&&!config[provider])continue;if(provider==='lacartoons'&&(identity.kind!=='series'||!classicIds.has(identity.id)))continue;try{const options=await rows(provider,identity,false);const playable=options.find(r=>r.url&&!/\b(?:4k|2160p)\b/i.test(r.name+' '+r.title));if(playable){if(deployed&&provider==='deepflix')await deepflixVideo(playable.url,1024);return {state:'available',provider};}}catch(error){failed=true;const reason=error.code||/HTTP (\d{3})/.exec(error.message||'')?.[0]||(/Dirección|Solo se admiten/.test(error.message||'')?'invalid-manifest':error.code||error.name||'request-error');console.warn('CLB source availability failed',provider,reason,'config:'+createHash('sha256').update(String(config[provider]||'')).digest('hex').slice(0,12));}}return {state:failed?'unknown':'empty'};};
+ // Sources are asked in order of preference (asking them all at once would double the load on each source).
+ // A source that keeps failing is skipped for a short while (see provider-health.mjs), so a dead source
+ // cannot make every catalogue check wait for its timeout.
+ api.inspect=async identity=>{const config=await configuration();
+  const providers=(deployed?['latinobrid','deepflix']:['deepflix','latinobrid','lacartoons']).filter(provider=>(addonProviders[provider].manifest||config[provider])&&!(provider==='lacartoons'&&(identity.kind!=='series'||!classicIds.has(identity.id))));
+  if(!providers.length)return {state:'empty'};
+  const probe=async provider=>{
+   if(await health.down(provider))throw Object.assign(Error('Fuente marcada como caída.'),{code:'PROVIDER_DOWN'});
+   try{const options=await rows(provider,identity,false);const playable=options.find(r=>r.url&&!/\b(?:4k|2160p)\b/i.test(r.name+' '+r.title));if(playable&&deployed&&provider==='deepflix')await deepflixVideo(playable.url,1024);health.ok(provider);return playable?provider:null;}
+   catch(error){const reason=error.code||/HTTP (\d{3})/.exec(error.message||'')?.[0]||(/Dirección|Solo se admiten/.test(error.message||'')?'invalid-manifest':error.code||error.name||'request-error');if(reason!=='invalid-manifest')await health.fail(provider);console.warn('CLB source availability failed',provider,reason,'config:'+createHash('sha256').update(String(config[provider]||'')).digest('hex').slice(0,12));throw error;}
+  };
+  let failed=false;
+  for(const provider of providers){try{const found=await probe(provider);if(found)return {state:'available',provider:found};}catch{failed=true;}}
+  return {state:failed?'unknown':'empty'};
+ };
  api.cacheNamespace=async()=>createHash('sha256').update(JSON.stringify(['availability-v5',deployed,addonProviders,await configuration()])).digest('hex');
  return api;
 }

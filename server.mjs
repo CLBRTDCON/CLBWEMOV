@@ -15,9 +15,14 @@ import {createAddonsLocalApi} from './addons-local-api.mjs';
 import {createAvailabilityApi} from './availability-api.mjs';
 import {invoke as invokeAvailability} from './kids-api.mjs';
 const deviceAccess=createAccessApi();
+import {createProviderHealth,visitorKey} from './provider-health.mjs';
+const providerHealth=createProviderHealth({store:availabilityStore});
+// Anonymous visitors get a generous budget of *new* source checks; cached answers are always free.
+// Over the budget, a device activated with an access code keeps checking without limit.
+const availabilityLimiter=async req=>{if(!availabilityStore?.count)return true;if(await availabilityStore.count('availability:'+visitorKey(req),600)<=150)return true;return !!await deviceAccess.session(req).catch(()=>null);};
 const libraryApi=createLibraryApi({access:deviceAccess});
-const addonsLocalApi=createAddonsLocalApi({access:deviceAccess,deployed,...(deployed?{load:async()=>({latinobrid:process.env.CLB_LATINOBRID_MANIFEST,latadd:process.env.CLB_LATADD_MANIFEST})}:{})});
-const availabilityApi=createAvailabilityApi({excludedProviders:['latadd'],deployed,store:availabilityStore,namespace:()=>addonsLocalApi.cacheNamespace(),background:task=>deployed?waitUntil(task):void task,onError:()=>console.warn('No se pudo actualizar la caché compartida de disponibilidad.'),inspect:identity=>addonsLocalApi.inspect(identity),animeDetail:id=>invokeAvailability(animeApi,'/api/anime/detail?'+new URLSearchParams({id}),cinemeta)});
+const addonsLocalApi=createAddonsLocalApi({access:deviceAccess,deployed,health:providerHealth,...(deployed?{load:async()=>({latinobrid:process.env.CLB_LATINOBRID_MANIFEST,latadd:process.env.CLB_LATADD_MANIFEST})}:{})});
+const availabilityApi=createAvailabilityApi({limiter:availabilityLimiter,excludedProviders:['latadd'],deployed,store:availabilityStore,namespace:()=>addonsLocalApi.cacheNamespace(),background:task=>deployed?waitUntil(task):void task,onError:()=>console.warn('No se pudo actualizar la caché compartida de disponibilidad.'),inspect:identity=>addonsLocalApi.inspect(identity),animeDetail:id=>invokeAvailability(animeApi,'/api/anime/detail?'+new URLSearchParams({id}),cinemeta)});
 if(!deployed)availabilityApi.start();
 import {withWebHeader} from './web-header.mjs';
 import {createArchiveApi} from './archive-api.mjs';
@@ -70,8 +75,20 @@ for(const name of ['platform-catalogs.js','platform-catalogs.css'])files.set('/'
 for(const name of ['catalog-runtime.js','auto-pagination.js','catalog-runtime.css'])files.set('/'+name,[name,name.endsWith('.css')?'text/css':'text/javascript']);
 const avAssets=JSON.parse(await readFile(new URL('./public/vendor/libmedia/MANIFEST.json',import.meta.url),'utf8')).files.map(f=>f.file);
 for(const name of avAssets)files.set('/vendor/libmedia/'+name,['vendor/libmedia/'+name,name.endsWith('.wasm')?'application/wasm':name.endsWith('.js')?'text/javascript':name.endsWith('.svg')?'image/svg+xml':name.endsWith('.mkv')?'video/x-matroska':'text/plain']);
+// Public catalogue metadata (Cinemeta, AniList, Kitsu, TVmaze...) is identical for every visitor.
+// Successful answers are kept by Vercel's CDN, so cold starts and repeat visits skip the function;
+// stale-while-revalidate keeps serving the previous copy while a fresh one is fetched in the background.
+// Errors are never cached. web-access.mjs turns this off whenever private access is required.
+const metadataCache={catalog:[900,86400],series:[1800,86400],anime:[1800,86400],ficha:[1800,86400],catalognet:[900,86400],documentaries:[1800,86400],releases:[900,86400],kids:[1800,86400],tv:[600,3600],movie:[1800,86400],'platform-catalog':[1800,86400],archive:[600,3600]};
+function publicMetadata(req,res){
+ if(req.method!=='GET')return;
+ const name=/^\/api\/([a-z-]+)/.exec(new URL(req.url,'http://clb.invalid').pathname)?.[1],rule=metadataCache[name];if(!rule)return;
+ const writeHead=res.writeHead;
+ res.writeHead=function(status,...args){if(status===200&&!this.getHeader('Set-Cookie'))this.setHeader('Vercel-CDN-Cache-Control',`public, s-maxage=${rule[0]}, stale-while-revalidate=${rule[1]}`);return writeHead.call(this,status,...args);};
+}
 export const requestHandler = async (req, res) => {
   if(!serveAccess(req,res))return;
+  publicMetadata(req,res);
   const removedPath=new URL(req.url,'http://clb.invalid').pathname;if(['/dramas','/microdrama','/mobile/'].includes(removedPath)||removedPath.startsWith('/api/dramas/')||removedPath.startsWith('/api/microdramas/')){res.writeHead(410,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify({error:'La sección de dramas se retiró de CLB.'}));return;}
   if(req.url.startsWith('/api/platform-catalog?')){await platformCatalogApi(req,res);return;}
   if(new URL(req.url,'http://localhost').pathname==='/api/library'){await libraryApi(req,res);return;}

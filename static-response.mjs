@@ -8,7 +8,7 @@ function acceptsGzip(value=''){
  return explicit??wildcard??false;
 }
 export async function writeStatic(req,res,content,headers,file){
- const textual=/\.(?:html|css|js|mjs)$/.test(file),cacheable=/\.(?:css|js|mjs)$/.test(file);
+ const textual=/\.(?:html|css|js|mjs)$/.test(file),cacheable=/\.(?:css|js|mjs|wasm|svg)$/.test(file);
  const digest=createHash('sha256').update(content).digest('hex');
  let body=content,encoding='identity';
  if(textual&&content.length>=1024&&acceptsGzip(req.headers['accept-encoding'])){
@@ -17,9 +17,11 @@ export async function writeStatic(req,res,content,headers,file){
  const out={...headers,'Content-Length':body.length};
  if(textual)out.Vary='Accept-Encoding';
  if(encoding==='gzip')out['Content-Encoding']='gzip';
+ // Static content only changes with a deployment, and Vercel purges its CDN cache on each deployment.
+ out['Vercel-CDN-Cache-Control']='public, s-maxage=31536000';
  if(cacheable){
   // Revalidar archivos propios evita ejecutar código anterior tras actualizar.
-  out['Cache-Control']=file==='vendor/hls-1.7.3.min.js'?'public, max-age=86400':'no-cache';
+  out['Cache-Control']=file.startsWith('vendor/')?'public, max-age=86400, stale-while-revalidate=604800':'no-cache';
   const tag='"'+digest+'-'+encoding+'"';out.ETag=tag;
   if(String(req.headers['if-none-match']||'').split(',').some(value=>value.trim().replace(/^W\//,'')===tag||value.trim()==='*')){
    delete out['Content-Length'];res.writeHead(304,out);res.end();return;

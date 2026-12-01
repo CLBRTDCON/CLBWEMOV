@@ -1,6 +1,7 @@
 import {randomBytes,randomUUID,createHash,scrypt as scryptCallback,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {fileAccessStore,redisAccessStore} from './access-store.mjs';
+import {visitorKey} from './provider-health.mjs';
 const scrypt=promisify(scryptCallback),DAY=86400000,ACTIVATION_WINDOW=3*3600000;
 const hash=s=>createHash('sha256').update(s).digest('hex');
 export async function passwordHash(password){const salt=randomBytes(16).toString('hex');return salt+':'+Buffer.from(await scrypt(password,salt,64)).toString('hex');}
@@ -11,10 +12,12 @@ export function createAccessApi({env=process.env,now=Date.now,store}={}){
  const cookies={admin:'clb_admin',viewer:'clb_access'};
  function cookie(req,role){const value=String(req.headers.cookie||'').split(';').map(p=>p.trim()).find(p=>p.startsWith(cookies[role]+'='))?.slice(cookies[role].length+1);return /^[a-f0-9]{64}$/.test(value||'')?hash(value):null;}
  function setCookie(res,role,value,seconds){res.setHeader('Set-Cookie',`${cookies[role]}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${seconds}${deployed?'; Secure':''}`);}
- async function transaction(fn){if(!store)throw Error('storage');return store.update(data=>{data.accounts||={};for(const group of ['codes','sessions','attempts']){data[group]||={};for(const [id,v]of Object.entries(data[group]))if(v.expires<=now())delete data[group][id];}return fn(data);});}
+ let snapshot=null;
+ async function readState(){if(!store?.read)return transaction(d=>d);if(snapshot&&Date.now()-snapshot.at<5000)return snapshot.data;const task=store.read();snapshot={at:Date.now(),data:task};task.catch(()=>{snapshot=null;});return task;}
+ async function transaction(fn){if(!store)throw Error('storage');snapshot=null;return store.update(data=>{data.accounts||={};for(const group of ['codes','sessions','attempts']){data[group]||={};for(const [id,v]of Object.entries(data[group]))if(v.expires<=now())delete data[group][id];}return fn(data);});}
  function viewerAccount(data,value){if(value.role!=='viewer')return true;const account=data.accounts?.[value.accountId];return account&&!account.disabled&&account.expires>now();}
  function migrate(data){data.accounts||={};for(const c of Object.values(data.codes)){if(c.accountId)continue;c.accountId=c.id;c.maxDevices=1;c.redemptions=c.used?1:0;data.accounts[c.id]||={id:c.id,label:c.label||'Mi cuenta',maxDevices:1,created:c.created,expires:null,activations:c.used?1:0};}for(const value of Object.values(data.sessions)){if(value.role!=='viewer'||value.accountId)continue;const id=value.codeId||randomUUID();value.accountId=id;value.deviceId=randomUUID();value.platform='legacy';data.accounts[id]||={id,label:value.label||'Mi cuenta',maxDevices:1,created:value.created,expires:value.expires,activations:1};data.accounts[id].expires=Math.max(data.accounts[id].expires||0,value.expires);}}
- async function session(req,role='viewer'){const id=cookie(req,role);if(!id)return null;let data=store?.read?await store.read():await transaction(d=>d);if(data.sessions?.[id]?.role==='viewer'&&!data.sessions[id].accountId){await transaction(d=>{migrate(d);});data=store?.read?await store.read():await transaction(d=>d);}const value=data.sessions?.[id];return value?.role===role&&value.expires>now()&&viewerAccount(data,value)?{...value,id}:null;}
+ async function session(req,role='viewer'){const id=cookie(req,role);if(!id)return null;let data=await readState();if(data.sessions?.[id]?.role==='viewer'&&!data.sessions[id].accountId){await transaction(d=>{migrate(d);});data=await readState();}const value=data.sessions?.[id];return value?.role===role&&value.expires>now()&&viewerAccount(data,value)?{...value,id}:null;}
 
  async function authorize(req,res,role='viewer'){try{const value=await session(req,role);if(value){req.clbAccess=value;return value;}}catch{res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:'El servicio de accesos no está disponible.'}));return null;}res.writeHead(401,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:role==='admin'?'Inicia sesión en Administración.':'Activa tu cuenta para acceder a los archivos de vídeo.',activationRequired:true}));return null;}
  async function issue(req,res,role,label,codeId){const token=randomBytes(32).toString('hex'),expires=now()+(role==='admin'?8*3600000:30*DAY);await transaction(data=>{if(Object.keys(data.sessions).length>=200)throw Error('capacity');data.sessions[hash(token)]={role,label,codeId,created:now(),expires};});setCookie(res,role,token,Math.floor((expires-now())/1000));return expires;}
@@ -27,11 +30,11 @@ export function createAccessApi({env=process.env,now=Date.now,store}={}){
     const host=String(req.headers.host||'');const expected=(deployed?'https://':'http://')+host;
     if(req.headers.origin!==expected||!String(req.headers['content-type']).startsWith('application/json')){status=403;throw Error('origin');}
    }else if(req.method!=='GET'||action!=='status'){status=405;throw Error('method');}
-   if(action==='status'){const admin=await session(req,'admin'),viewer=await session(req);result={setupRequired:!deployed&&await transaction(d=>!d.adminHash),admin:!!admin,authorized:!!viewer,expires:viewer?.expires||null,account:viewer?await transaction(d=>{const a=d.accounts[viewer.accountId];return {id:a.id,label:a.label,maxDevices:a.maxDevices,activeDevices:Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===a.id).length};}):null};}
+   if(action==='status'){const admin=await session(req,'admin'),viewer=await session(req);result={setupRequired:!deployed&&await transaction(d=>!d.adminHash),admin:!!admin,authorized:!!viewer,expires:viewer?.expires||null,account:viewer?await readState().then(d=>{const a=d.accounts[viewer.accountId];return {id:a.id,label:a.label,maxDevices:a.maxDevices,activeDevices:Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===a.id).length};}):null};}
    else{
     const input=await body(req);
     if(['setup','login','redeem'].includes(action)){
-     const allowed=await transaction(d=>{const limit=action==='redeem'?30:10;const bucket=action==='redeem'?'redeem':'login';const value=d.attempts[bucket]||{count:0,expires:now()+10*60000};value.count++;d.attempts[bucket]=value;return value.count<=limit;});if(!allowed){status=429;throw Error('rate');}
+     const visitor=visitorKey(req),allowed=await transaction(d=>{const limit=action==='redeem'?30:10;const bucket=action==='redeem'?'redeem':'login';const count=key=>{const value=d.attempts[key]||{count:0,expires:now()+10*60000};value.count++;d.attempts[key]=value;return value.count;};const mine=bucket+':'+visitor,own=d.attempts[mine]||Object.keys(d.attempts).length<500?count(mine):0,all=count(bucket);return own<=limit&&all<=limit*10;});if(!allowed){status=429;throw Error('rate');}
     }
     if(action==='setup'){
      if(deployed||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket?.remoteAddress)){status=403;throw Error('origin');}
