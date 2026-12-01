@@ -79,13 +79,7 @@ for(const name of avAssets)files.set('/vendor/libmedia/'+name,['vendor/libmedia/
 // Successful answers are kept by Vercel's CDN, so cold starts and repeat visits skip the function;
 // stale-while-revalidate keeps serving the previous copy while a fresh one is fetched in the background.
 // Errors are never cached. web-access.mjs turns this off whenever private access is required.
-const metadataCache={catalog:[900,86400],series:[1800,86400],anime:[1800,86400],ficha:[1800,86400],catalognet:[900,86400],documentaries:[1800,86400],releases:[900,86400],kids:[1800,86400],tv:[600,3600],movie:[1800,86400],'platform-catalog':[1800,86400],archive:[600,3600]};
-function publicMetadata(req,res){
- if(req.method!=='GET')return;
- const name=/^\/api\/([a-z-]+)/.exec(new URL(req.url,'http://clb.invalid').pathname)?.[1],rule=metadataCache[name];if(!rule)return;
- const writeHead=res.writeHead;
- res.writeHead=function(status,...args){if(status===200&&!this.getHeader('Set-Cookie'))this.setHeader('Vercel-CDN-Cache-Control',`public, s-maxage=${rule[0]}, stale-while-revalidate=${rule[1]}`);return writeHead.call(this,status,...args);};
-}
+import {publicMetadata} from './metadata-cache.mjs';
 export const requestHandler = async (req, res) => {
   if(!serveAccess(req,res))return;
   publicMetadata(req,res);

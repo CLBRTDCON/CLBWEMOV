@@ -36,3 +36,31 @@ test('failed admin logins from one visitor do not lock out another visitor',asyn
  assert.notEqual(await login('198.51.100.7'),429);
  assert.notEqual(visitorKey({headers:{'x-real-ip':'1.1.1.1'}}),visitorKey({headers:{'x-real-ip':'1.1.1.2'}}));
 });
+import {publicMetadata} from '../metadata-cache.mjs';
+import {createAddonsLocalApi} from '../addons-local-api.mjs';
+import {Readable} from 'node:stream';
+
+test('CDN policy caches exact public metadata paths, never playback URLs or source availability',()=>{
+ for(const path of ['/api/catalognet/resolve?kind=movie&id=1','/api/ficha/availability?provider=sh','/api/access/status','/api/library','/api/addons-local/resolve','/api/tv/channel?id=one']){
+  const r=response();publicMetadata({method:'GET',url:path},r);r.writeHead(200,{'Cache-Control':'no-store'});assert.equal(r.headers['vercel-cdn-cache-control'],undefined,path);
+ }
+ const r=response();publicMetadata({method:'GET',url:'/api/series/catalog?q=one'},r);r.writeHead(200);assert.match(r.headers['vercel-cdn-cache-control'],/^public, s-maxage=1800/);
+});
+
+test('metadata cache opt-in respects private mode, errors and response cookies',()=>{
+ const req={method:'GET',url:'/api/series/catalog',headers:{host:env.VERCEL_URL}};
+ for(const status of [400,401,404,429,502]){const r=response();serveAccess(req,r,env);publicMetadata(req,r);r.writeHead(status);assert.equal(r.headers['vercel-cdn-cache-control'],undefined);assert.equal(r.headers['cache-control'],'private, no-store');}
+ const r=response();serveAccess(req,r,env);publicMetadata(req,r);r.writeHead(200,{'set-cookie':'test=value; HttpOnly'});assert.equal(r.headers['vercel-cdn-cache-control'],undefined);assert.equal(r.headers['cache-control'],'private, no-store');
+ const secured={...req,headers:{...req.headers,authorization:'Basic '+Buffer.from('u:p').toString('base64')}};const locked=response();serveAccess(secured,locked,{...env,CLB_REQUIRE_AUTH:'true',CLB_ACCESS_USER:'u',CLB_ACCESS_PASSWORD:'p'});publicMetadata(secured,locked);locked.writeHead(200);assert.equal(locked.headers['vercel-cdn-cache-control'],'private, no-store');
+});
+
+test('repeated rejected logins from one visitor cannot exhaust a global admin bucket',async()=>{
+ const data={codes:{},sessions:{},attempts:{}};const api=createAccessApi({env:{},store:{async update(fn){return fn(data);}}});
+ async function login(ip){let status;await api.api({method:'POST',url:'/api/access/login',headers:{host:'h',origin:'http://h','content-type':'application/json','x-real-ip':ip},async *[Symbol.asyncIterator](){yield JSON.stringify({password:'wrong-password'});}},{setHeader(){},writeHead(s){status=s;},end(){}});return status;}
+ for(let i=0;i<110;i++)await login('203.0.113.9');assert.equal(await login('203.0.113.9'),429);assert.notEqual(await login('198.51.100.7'),429);
+});
+
+test('a missing title does not open the circuit for an entire provider',async()=>{
+ let failures=0;const api=createAddonsLocalApi({deployed:true,load:async()=>({latinobrid:'https://example.com/private/manifest.json'}),health:{down:async()=>false,fail:async()=>failures++,ok(){}},request:async url=>({response:Object.assign(Readable.from([JSON.stringify({streams:[]})]),{statusCode:String(url).includes('example.com')?404:200,headers:{}})})});
+ await api.inspect({kind:'movie',id:'tt1111111'});await api.inspect({kind:'movie',id:'tt2222222'});assert.equal(failures,0);
+});

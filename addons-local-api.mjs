@@ -101,7 +101,7 @@ export function createAddonsLocalApi({access,deployed=false,health=healthy,reque
   const probe=async provider=>{
    if(await health.down(provider))throw Object.assign(Error('Fuente marcada como caída.'),{code:'PROVIDER_DOWN'});
    try{const options=await rows(provider,identity,false);const playable=options.find(r=>r.url&&!/\b(?:4k|2160p)\b/i.test(r.name+' '+r.title));if(playable&&deployed&&provider==='deepflix')await deepflixVideo(playable.url,1024);health.ok(provider);return playable?provider:null;}
-   catch(error){const reason=error.code||/HTTP (\d{3})/.exec(error.message||'')?.[0]||(/Dirección|Solo se admiten/.test(error.message||'')?'invalid-manifest':error.code||error.name||'request-error');if(reason!=='invalid-manifest')await health.fail(provider);console.warn('CLB source availability failed',provider,reason,'config:'+createHash('sha256').update(String(config[provider]||'')).digest('hex').slice(0,12));throw error;}
+   catch(error){const reason=error.code||/HTTP (\d{3})/.exec(error.message||'')?.[0]||(/Dirección|Solo se admiten/.test(error.message||'')?'invalid-manifest':error.code||error.name||'request-error');if(error.code==='PROVIDER_CHALLENGE'||/^HTTP (?:401|403|5\d\d)$/.test(reason)||['ECONNRESET','ECONNREFUSED','EPIPE','ETIMEDOUT','ENOTFOUND','EAI_AGAIN','ABORT_ERR','TimeoutError','ERR_STREAM_PREMATURE_CLOSE'].includes(String(error.code||error.name)))await health.fail(provider);console.warn('CLB source availability failed',provider,reason,'config:'+createHash('sha256').update(String(config[provider]||'')).digest('hex').slice(0,12));throw error;}
   };
   let failed=false;
   for(const provider of providers){try{const found=await probe(provider);if(found)return {state:'available',provider:found};}catch{failed=true;}}

@@ -34,7 +34,7 @@ export function createAccessApi({env=process.env,now=Date.now,store}={}){
    else{
     const input=await body(req);
     if(['setup','login','redeem'].includes(action)){
-     const visitor=visitorKey(req),allowed=await transaction(d=>{const limit=action==='redeem'?30:10;const bucket=action==='redeem'?'redeem':'login';const count=key=>{const value=d.attempts[key]||{count:0,expires:now()+10*60000};value.count++;d.attempts[key]=value;return value.count;};const mine=bucket+':'+visitor,own=d.attempts[mine]||Object.keys(d.attempts).length<500?count(mine):0,all=count(bucket);return own<=limit&&all<=limit*10;});if(!allowed){status=429;throw Error('rate');}
+     const visitor=visitorKey(req),allowed=await transaction(d=>{const limit=action==='redeem'?30:10;const bucket=action==='redeem'?'redeem':'login';const count=key=>{const value=d.attempts[key]||{count:0,expires:now()+10*60000};value.count++;d.attempts[key]=value;return value.count;};const mine=bucket+':'+visitor,own=d.attempts[mine]||Object.keys(d.attempts).length<500?count(mine):0;return own>0&&own<=limit;});if(!allowed){status=429;throw Error('rate');}
     }
     if(action==='setup'){
      if(deployed||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket?.remoteAddress)){status=403;throw Error('origin');}
