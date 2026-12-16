@@ -5,7 +5,7 @@ export function createProviderHealth({store,now=Date.now,threshold=2,downMs=1200
  return {
   async down(provider){
    const known=memo.get(provider);if(known&&known.checked>now()-memoMs)return known.until>now();
-   let until=0;try{until=Number(await store?.flagged?.('provider-down:'+provider))||0;}catch{}
+   let until=known?.until||0;try{until=Math.max(until,Number(await store?.flagged?.('provider-down:'+provider))||0);}catch{}
    memo.set(provider,{until,checked:now()});return until>now();
   },
   async fail(provider){

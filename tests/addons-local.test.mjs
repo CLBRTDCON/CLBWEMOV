@@ -66,10 +66,13 @@ test('automatic file panel ignores stale episode results and never queries uncon
 });
 
 test('background catalogue checks queue behind two slots and foreground source selection takes priority',async()=>{
- let active=0,peak=0;const order=[];
- const api=createAddonsLocalApi({deployed:true,load:async()=>({latinobrid:'https://example.com/private/manifest.json'}),request:async url=>{active++;peak=Math.max(peak,active);order.push(String(url).match(/tt[0-9]+/)[0]);await new Promise(r=>setTimeout(r,10));active--;return {response:response({streams:[{name:'1080p',url:'https://example.com/video.mp4'}]})};}});
- const background=Promise.all(['tt1234567','tt1234568','tt1234569'].map(id=>api.inspect({id,kind:'movie'})));await new Promise(setImmediate);
+ let active=0,peak=0;const order=[],releases=[];let started;
+ const initial=new Promise(resolve=>started=resolve);
+ const api=createAddonsLocalApi({deployed:true,load:async()=>({latinobrid:'https://example.com/private/manifest.json'}),request:async url=>{active++;peak=Math.max(peak,active);order.push(String(url).match(/tt[0-9]+/)[0]);if(order.length===2)started();if(order.length<=2)await new Promise(resolve=>releases.push(resolve));active--;return {response:response({streams:[{name:'1080p',url:'https://example.com/video.mp4'}]})};}});
+ const background=Promise.all(['tt1234567','tt1234568','tt1234569'].map(id=>api.inspect({id,kind:'movie'})));await initial;
  const foreground=call(api,'links?provider=latinobrid&kind=movie&id=tt1234570');
+ // Hold both upstream slots until the foreground handler has queued its request.
+ await new Promise(setImmediate);releases.forEach(resolve=>resolve());
  const [rows,selected]=await Promise.all([background,foreground]);assert.equal(peak,2);assert.ok(rows.every(r=>r.state==='available'));assert.equal(selected.status,200);assert.equal(order[2],'tt1234570');
 });
 

@@ -64,3 +64,14 @@ test('a missing title does not open the circuit for an entire provider',async()=
  let failures=0;const api=createAddonsLocalApi({deployed:true,load:async()=>({latinobrid:'https://example.com/private/manifest.json'}),health:{down:async()=>false,fail:async()=>failures++,ok(){}},request:async url=>({response:Object.assign(Readable.from([JSON.stringify({streams:[]})]),{statusCode:String(url).includes('example.com')?404:200,headers:{}})})});
  await api.inspect({kind:'movie',id:'tt1111111'});await api.inspect({kind:'movie',id:'tt2222222'});assert.equal(failures,0);
 });
+
+
+test('provider cooldown survives missing or unavailable Redis for its full duration',async()=>{
+ for(const store of [undefined,{flag:async()=>{throw Error('offline');},flagged:async()=>{throw Error('offline');}},{flag:async()=>{},flagged:async()=>null}]){
+  let time=1000;const health=createProviderHealth({store,now:()=>time});
+  await health.fail('deepflix');await health.fail('deepflix');
+  time+=16000;assert.equal(await health.down('deepflix'),true);
+  time+=103999;assert.equal(await health.down('deepflix'),true);
+  time+=1;assert.equal(await health.down('deepflix'),false);
+ }
+});
