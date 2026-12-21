@@ -85,8 +85,29 @@ export function createAddonsLocalApi({access,deployed=false,health=healthy,reque
      else{const secret=(await configuration()).latadd;body={url:'/api/addons-local/latadd-media?token='+sealLatadd(options[index].url,secret,req.clbAccess.id,now()),ext:'mkv',title:options[index].title,localRelay:true};}
     }else if(deployed){
      const expectedOrigin='https://'+req.headers.host;
-     const {response:up,url:direct}=await request(options[index].url,{headers:{Range:'bytes=0-1023',Origin:expectedOrigin},signal:AbortSignal.timeout(20000)});
-     try{if(![200,206].includes(up.statusCode))throw Error('El servidor de vídeo respondió HTTP '+up.statusCode+'. Vuelve a seleccionar el archivo.');if(!torboxMediaURL(direct.href)){console.warn('CLB TorBox CDN rejected',direct.hostname,'protocol:'+direct.protocol,'port:'+direct.port,'fragment:'+Boolean(direct.hash),'length:'+direct.href.length);throw Error('El servidor de vídeo no pertenece a los dominios de TorBox admitidos ('+direct.hostname+').');}if(p.get('native')!=='1'&&!['*',expectedOrigin].includes(up.headers['access-control-allow-origin']))throw Error('El servidor de vídeo no permite reproducir desde esta web (CORS).');const chunk=await up[Symbol.asyncIterator]().next(),b=chunk.value||Buffer.alloc(0);const ext=b[0]===0x1a&&b[1]===0x45&&b[2]===0xdf&&b[3]===0xa3?'mkv':b.subarray(4,8).toString()==='ftyp'?'mp4':b[0]===0x47?'ts':undefined;body={url:direct.href,ext,title:options[index].title,localRelay:false};}finally{up.destroy();}
+     let selected=options[index];
+     const providerHost=new URL(await base(provider)).hostname;
+     for(let attempt=0;attempt<2;attempt++){
+      const {response:up,url:direct}=await request(selected.url,{headers:{Range:'bytes=0-1023',Origin:expectedOrigin},signal:AbortSignal.timeout(20000)});
+      let renew=false;
+      try{
+       if(![200,206].includes(up.statusCode))throw Error('El servidor de vídeo respondió HTTP '+up.statusCode+'. Vuelve a seleccionar el archivo.');
+       if(!torboxMediaURL(direct.href)){
+        if(attempt===0&&direct.hostname===providerHost)renew=true;
+        else throw Error(direct.hostname===providerHost?'La fuente todavía no entregó el archivo de vídeo. Vuelve a intentarlo en unos momentos.':'El servidor de vídeo no pertenece a los dominios de TorBox admitidos ('+direct.hostname+').');
+       }else{
+        if(p.get('native')!=='1'&&!['*',expectedOrigin].includes(up.headers['access-control-allow-origin']))throw Error('El servidor de vídeo no permite reproducir desde esta web (CORS).');
+        const chunk=await up[Symbol.asyncIterator]().next(),b=chunk.value||Buffer.alloc(0);
+        const ext=b[0]===0x1a&&b[1]===0x45&&b[2]===0xdf&&b[3]===0xa3?'mkv':b.subarray(4,8).toString()==='ftyp'?'mp4':b[0]===0x47?'ts':undefined;
+        body={url:direct.href,ext,title:selected.title,localRelay:false};
+       }
+      }finally{up.destroy();}
+      if(!renew)break;
+      // Renew the same file by stable identity, never switch to a different list index.
+      const fresh=await rows(provider,identity,true,true),matches=fresh.filter(row=>row.key===selected.key&&row.url);
+      if(matches.length!==1){status=409;throw Error('La lista de archivos cambió. Vuelve a seleccionar una opción.');}
+      selected=matches[0];
+     }
     }else body={url:ticket(options[index].url,['latinobrid','latadd'].includes(provider)&&access?req.clbAccess.id:null),title:options[index].title,localRelay:true,...(provider==='deepflix'?{audioTracks:await probeAudio(options[index].url)}:{})};}
    }else{status=404;throw Error('Ruta desconocida.');}
   }catch(error){if(status===200)status=502;body={error:action==='config'?'No se pudo guardar: comprueba que sea tu manifest HTTPS válido, accesible y con recurso stream.':action==='links'||action==='resolve'?clean(error.message):'No se pudo consultar la configuración local.'};}
