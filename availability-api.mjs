@@ -1,7 +1,7 @@
 // Cache evidence from server-side source queries, never temporary media links.
 export function createAvailabilityApi({inspect,animeDetail,limiter=async()=>true,excludedProviders=[],deployed=false,now=Date.now,store,namespace=async()=> 'local-v2',onError=()=>{},background=task=>{void task;}}={}){
  const cache=new Map(),pending=new Map(),queue=[],contexts=new Map(),retryAfter=new Map();let running=0,timer;
- const freshMs={available:4*3600000,empty:15*60000,unknown:30000},staleMs=24*3600000;
+ const freshMs={available:4*3600000,empty:5*60000,unknown:30000},staleMs=24*3600000;
  function pump(){while(running<2&&queue.length){const task=queue.shift();running++;task().finally(()=>{running--;pump();});}}
  function identity(item){const id=item.imdbId||item.id;return /^tt\d{5,12}$/.test(id||'')?{kind:item.kind==='movie'?'movie':'series',id,...(item.kind==='movie'?{}:{season:1,episode:1})}:null;}
  const canonical=item=>({kind:item.kind,id:item.kind==='anime'?item.id:item.imdbId||item.id});
@@ -14,7 +14,7 @@ export function createAvailabilityApi({inspect,animeDetail,limiter=async()=>true
    if(!['available','empty'].includes(value.state))value={state:'unknown'};
    const at=now();if(retryAfter.size>=5000)retryAfter.delete(retryAfter.keys().next().value);retryAfter.set(key,at+30000);
    if(value.state==='unknown'&&old?.state==='available'&&old.staleUntil>at){resolve(answer(old,true,true));}
-   else{const record={...canonical(item),state:value.state,checkedAt:at,expires:at+freshMs[value.state],staleUntil:at+(value.state==='available'?staleMs:freshMs[value.state]),evidence:'source-options',...(typeof value.provider==='string'&&/^[a-z]{2,20}$/.test(value.provider)?{provider:value.provider}:{})};
+   else{const record={...canonical(item),state:value.state,checkedAt:at,expires:at+freshMs[value.state],staleUntil:at+(value.state==='available'?staleMs:freshMs[value.state]),catalogVersion:2,evidence:'source-options',...(typeof value.provider==='string'&&/^[a-z]{2,20}$/.test(value.provider)?{provider:value.provider}:{})};
     if(cache.size>=5000)cache.delete(cache.keys().next().value);cache.set(key,record);
     if(store&&value.state!=='unknown')try{await store.set(key,record);}catch(e){onError(e);}
     resolve(answer(record));
@@ -24,6 +24,8 @@ export function createAvailabilityApi({inspect,animeDetail,limiter=async()=>true
  async function check(item,allowMiss=async()=>true){const clean=canonical(item),key=await namespace()+':'+JSON.stringify(clean);contexts.set(key,clean);if(contexts.size>5000)contexts.delete(contexts.keys().next().value);
   let old=cache.get(key);if(!old&&store)try{old=await store.get(key);if(old)cache.set(key,old);}catch(e){onError(e);}
   if(excludedProviders.includes(old?.provider))old=null;
+  // Recheck negative results recorded before UHD support, keeping positive evidence.
+  if(old?.state==='empty'&&old.catalogVersion!==2)old=null;
   if(old?.expires>now())return answer(old,true);
   if(old?.state==='available'&&old.staleUntil>now()){if(!(retryAfter.get(key)>now()))background(refresh(key,clean,old));return answer(old,true,true);}
   if(!await allowMiss())return {state:'unknown',cached:false,stale:false,limited:true};

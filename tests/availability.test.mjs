@@ -60,3 +60,17 @@ test('a slow first set does not prevent later cached titles in the same visible 
  const items=Array.from({length:8},(_,n)=>({kind:'series',id:n===6?fast:'tt'+(2000000+n)}));ctx.CLBAvailability.track({isConnected:true},items,()=>{});
  try{await new Promise(setImmediate);assert.equal(ctx.CLBAvailability.has(items[6]),true);assert.equal(ctx.CLBAvailability.pending(items.slice(0,6)),true);}finally{for(const c of controllers)c.close();}
 });
+
+test('catalog refresh retains positives and rechecks old negatives once',async()=>{
+ const now=Date.now();
+ let checks=0;
+ const api=createAvailabilityApi({now:()=>now,store:{
+  get:async key=>({state:key.includes('tt1111111')?'available':'empty',expires:now+60000,checkedAt:now}),
+  set:async()=>{}
+ },inspect:async()=>{checks++;return {state:'available'};}});
+ const items=['tt1111111','tt2222222'].map(id=>({kind:'movie',id}));
+ const {body}=await call(api,items);
+ assert.deepEqual(body.results.map(r=>r.cached),[true,false]);
+ await call(api,items);
+ assert.equal(checks,1);
+});
