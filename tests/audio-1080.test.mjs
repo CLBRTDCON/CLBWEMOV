@@ -21,3 +21,8 @@ test('UHD is opt-in and remains bounded by 3840 × 2160',()=>{
  assert.equal(supportedDimensions(video(4096,2160),true),false);
  assert.equal(supportedDimensions(video(3840,0),true),false);
 });
+
+test('SubRip probing during MKV analysis does not abort playback',()=>{
+ assert.equal(wasmResource('decoder',94225,3),null);
+ assert.throws(()=>wasmResource('decoder',99999,1),/Códec/);
+});
