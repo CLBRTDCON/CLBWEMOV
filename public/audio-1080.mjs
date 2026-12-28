@@ -50,7 +50,10 @@ async function open(source,title,id,signal,record=null,format,transportTracks=[]
  engine.on('error',error=>{if(id===generation){lastEngineError=playbackFailure(error);$('audio-status').textContent='Error de AVPlayer: '+lastEngineError;if(!requestRecovery(lastEngineError)&&recoverAction)$('player-recover').hidden=false;}});
  void AVPlayer.audioContext?.resume()?.catch(()=>{});let timeout;try{await Promise.race([engine.load(mediaURL.href,{ext,http:{referrerPolicy:'no-referrer'}}),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('CLB:La fuente tardó más de 35 segundos en abrir. Vuelve a seleccionar una opción.')),35000);})]);}finally{clearTimeout(timeout);}if(id!==generation||signal.aborted)return;
  const streams=engine.getStreams();if(!supportedDimensions(streams,uhd))throw Error('CLB:Resolución fuera del límite de la opción elegida o desconocida. Vuelve a la ficha y elige otro archivo.');
- const choices=audioChoices(streams,transportTracks),spanish=choices.find(t=>/^(es|spa)(?:$|[-_])/.test(t.language))||spanishTrack(streams);
+ const tracks=audioChoices(streams,transportTracks);
+ const spanish=tracks.find(t=>/^(es|spa)(?:$|[-_])/.test(t.language))||spanishTrack(streams);
+ if(record&&!spanish)throw Error('CLB:No se identificó una pista de audio en español. Vuelve a la ficha y elige otro archivo.');
+ const choices=record?tracks.filter(t=>/^(es|spa)(?:$|[-_])/.test(t.language)||t.id===spanish?.id):tracks;
  let restoreAudioPicker=preferAudioOnStart(engine,spanish?.id);
  const audioSelect=$('player-audio'),audioLabel=$('player-audio-label');let manualAudio=false,firstAudioPlayback=true;
  const activeAudio=()=>{try{return engine.getSelectedAudioStreamId?.();}catch{return undefined;}};
@@ -63,7 +66,7 @@ async function open(source,title,id,signal,record=null,format,transportTracks=[]
  engine.on('changed',()=>syncAudio());
  engine.on('played',async()=>{
   if(id!==generation)return;
-  if(firstAudioPlayback){firstAudioPlayback=false;restoreAudioPicker();if(spanish&&!manualAudio&&String(activeAudio())!==String(spanish.id))try{await engine.selectAudio(spanish.id);}catch{if(id===generation)$('audio-status').textContent='No se pudo seleccionar español automáticamente. Puedes elegirlo en Audio.';}}
+  if(firstAudioPlayback){firstAudioPlayback=false;restoreAudioPicker();if(spanish&&!manualAudio&&String(activeAudio())!==String(spanish.id))try{await engine.selectAudio(spanish.id);}catch{if(id===generation)$('audio-status').textContent='No se pudo activar el audio en español. Elige otro archivo.';}}
   syncAudio();
  });
 

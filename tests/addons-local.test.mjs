@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 import {Readable} from 'node:stream';
 import {publicAddress,remoteURL,publicRequest,torboxCdnDomains,torboxMediaURL,torboxConnectSources} from '../addon-network.mjs';
 import {createAddonsLocalApi,addonIdentity,streamPath,manifestBase,rewritePlaylist} from '../addons-local-api.mjs';
-import {addonContext,addonCard,installLocalAddons} from '../public/addons-local.mjs';
+import {addonContext,addonCard,installLocalAddons,spanishAudioLabel} from '../public/addons-local.mjs';
 import {detailItem,detailURL} from '../public/ficha-core.mjs';
 import {exactVariant,recoverablePlayback,within1080,supportedDimensions,wasmResource,spanishTrack,playbackFailure,audioChoices,preferAudioOnStart,selectedAudioValue} from '../public/audio-1080-core.mjs';
 
@@ -61,7 +61,7 @@ test('automatic file panel ignores stale episode results and never queries uncon
  const fetcher=async path=>{requests.push(path);if(path.endsWith('/status'))return{ok:true,json:async()=>({providers:[{id:'deepflix',configured:true},{id:'latam',configured:false},{id:'latadd',configured:false}]})};const ep=new URL(path,'http://local').searchParams.get('episode');return new Promise(resolve=>deferred.set(ep,resolve));};
  const options=installLocalAddons({document,fetch:fetcher,item:{kind:'series',section:'series',id:'tt0903747',name:'Breaking Bad'},info:{playbackType:'series',imdbId:'tt0903747'},episode:()=>selected});
  const first=options.refresh();await new Promise(setImmediate);selected={season:1,episode:2};const second=options.refresh();await new Promise(setImmediate);
- const result=title=>({ok:true,json:async()=>({sources:[{index:1,title:'Release with no size in title',name:'Latinobrid 4K'},{index:0,title,name:'DeepFlix'}]})});deferred.get('2')(result('Episode two 720p'));await second;deferred.get('1')(result('Episode one 720p'));await first;
+ const result=title=>({ok:true,json:async()=>({sources:[{index:1,title:'Release with no size in title',name:'Latinobrid 4K Latino'},{index:0,title,name:'DeepFlix Latino'}]})});deferred.get('2')(result('Episode two 720p'));await second;deferred.get('1')(result('Episode one 720p'));await first;
  const links=ids.get('addons-results').children;
  const [hd,full,uhd]=ids.get('quality-options').children;
  assert.equal(full.disabled,true);
@@ -122,4 +122,9 @@ test('TorBox CDN rotation resolves on every documented domain and browser policy
 test('playback labels show quality, title and language without source branding',()=>{
  const card=addonCard({name:'[TB ⚡] Latinobrid 1080p',title:'🌐 Latino 📁 Dragon.Ball.Super.1080p 💾 2.4 GB'},{name:'Dragon Ball Super: Beerus'},{id:'latinobrid',name:'Latinobrid · TorBox'},null);
  assert.equal(card.title,'1080p · Dragon Ball Super: Beerus · Latino');assert.doesNotMatch(card.title+' '+card.note,/Latinobrid|TorBox|\[TB|⚡/);
+});
+
+test('Spanish audio excludes subtitles alone and ambiguous release labels',()=>{
+ for(const title of ['English · Subs Español','ENG HIN MULTi','Dual','Idioma sin especificar','Inglés subtitulado en español'])assert.equal(spanishAudioLabel({title}),null);
+ for(const title of ['Latino / Inglés','Castellano','🌐 SPA ENG','Español latino'])assert.ok(spanishAudioLabel({title}));
 });

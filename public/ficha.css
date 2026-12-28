@@ -8,3 +8,6 @@
 #quality-options button[aria-pressed=true]{border-color:#ff8529;background:#ff852912}
 #quality-options button:disabled{opacity:.42;color:#bbb;cursor:default}
 #addons-results .file-link[hidden]{display:none}
+
+.source-columns:has(#external-options[hidden]) #local-addons{grid-column:1/-1}
+#external-options[hidden]{display:none}
