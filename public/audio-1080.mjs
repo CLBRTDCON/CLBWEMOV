@@ -1,4 +1,4 @@
-import {addonCard} from './addons-local.mjs';
+import {addonCard,spanishAudioLabel} from './addons-local.mjs';
 import {preparePlayerLanguage,localizePlayer} from './player-es.mjs';
 import {installWebPlayerControls} from './web-player-controls.mjs';
 import {createLibrary} from '/mobile/library.mjs';
@@ -72,7 +72,10 @@ async function open(source,title,id,signal,record=null,format,transportTracks=[]
 
  if(record){const saved=library.find(record.item);activeRecord=record;library.remember(record.item,{episode:record.episode,provider:record.provider||'catalognet',variantKey:record.variantKey||'',streamIndex:record.index});const duration=Number(engine.getDuration())/1000;if(saved?.provider===(record.provider||'catalognet')&&!saved.completed&&((record.variantKey?saved.variantKey===record.variantKey:saved.streamIndex===record.index)||saved.evidence&&Math.abs(saved.duration-duration)<=30)&&JSON.stringify(saved.episode)===JSON.stringify(record.episode)&&saved.position>0&&saved.position<duration-3){record.restoring=true;let pending=true;engine.on('played',()=>{if(!pending||id!==generation)return;pending=false;Promise.resolve().then(()=>engine.seek(BigInt(Math.floor(saved.position*1000)))).catch(()=>{if(id===generation)$('audio-status').textContent='No se pudo recuperar la posición guardada; puedes avanzar con la barra.';}).finally(()=>{if(activeRecord===record)record.restoring=false;});});}}
 
- Promise.resolve(engine.play()).catch(()=>{if(id===generation)$('audio-status').textContent='Pulsa Reproducir dentro del vídeo para iniciar.';});if(id===generation){$('audio-status').textContent='';}
+ // CLB ships audio/video decoders only. Embedded subtitles must not block playback.
+ const hasSubtitles=streams.some(stream=>(stream.codecparProxy||stream.codecpar)?.codecType===3);
+ const playback=hasSubtitles?engine.play({video:true,audio:true,subtitle:false}):engine.play();
+ Promise.resolve(playback).catch(()=>{if(id===generation)$('audio-status').textContent='Pulsa Reproducir dentro del vídeo para iniciar.';});if(id===generation){$('audio-status').textContent='';}
 }
 $('lookup').onsubmit=e=>{e.preventDefault();schedule(async(id,signal)=>{const params=identity();$('audio-status').textContent='Consultando opciones…';$('audio-sources').replaceChildren();const data=await json(endpoint('links',params),signal);if(id!==generation)return;const sources=(data.sources||[]).filter(s=>within1080(s.quality));for(const row of sources){const b=document.createElement('button');b.className='source';b.textContent=[row.title,row.quality,row.size].filter(Boolean).join(' · ');b.onclick=()=>schedule(async(next,abort)=>{$('audio-status').textContent='Solicitando enlace temporal…';const query=new URLSearchParams(params);query.set('index',String(row.index));const result=await json(endpoint('resolve',query),abort);if(next!==generation)return;await open(result.url,row.title||'CATALOG//NET',next,abort);});$('audio-sources').append(b);}$('audio-status').textContent=sources.length?'Selecciona una opción para abrirla con AVPlayer.':'No hay opciones con resolución declarada hasta 1080p en esta respuesta.';});};
 $('demo').onclick=()=>schedule((id,signal)=>open('/vendor/libmedia/test-dolby-1080.mkv','Prueba técnica · 1080p · E-AC-3 / AC-3',id,signal));
@@ -92,7 +95,7 @@ if(params.get('from')==='ficha'){
    if(!row||(!addon&&!within1080(row.quality)))throw Error('CLB:El archivo seleccionado ya no figura o cambió. Vuelve a la ficha.');
    if(addon){variant=row.key||variant;if(variant)query.set('variant',variant);}query.delete('renew');query.set('index',String(row.index));
    const result=await json(endpoint('resolve',query),signal);
-   if(id===generation)await open(result.url,addon?addonCard({...row,...(result.language?{language:result.language}:{})},original||{name:title},{id:addon},null).title:title+' · '+(row.quality||'Archivo'),id,signal,original?{item:original,index:row.index,provider:addon||'catalognet',variantKey:variant||'',episode:params.has('detailSeason')?{season:Number(params.get('detailSeason')),episode:Number(params.get('detailEpisode'))}:null}:null,result.ext,result.audioTracks,Boolean(addon&&addonCard(row,original||{},null,null).quality==='4K'));
+   if(id===generation)await open(result.url,addon?addonCard({...row,language:spanishAudioLabel({...row,language:result.language})||'Idioma sin especificar'},original||{name:title},{id:addon},null).title:title+' · '+(row.quality||'Archivo'),id,signal,original?{item:original,index:row.index,provider:addon||'catalognet',variantKey:variant||'',episode:params.has('detailSeason')?{season:Number(params.get('detailSeason')),episode:Number(params.get('detailEpisode'))}:null}:null,result.ext,result.audioTracks,Boolean(addon&&addonCard(row,original||{},null,null).quality==='4K'));
   });
   recoverAction=addon?playSelected:null;playSelected();
  }
