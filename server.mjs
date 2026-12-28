@@ -21,7 +21,7 @@ const providerHealth=createProviderHealth({store:availabilityStore});
 // Over the budget, a device activated with an access code keeps checking without limit.
 const availabilityLimiter=async req=>{if(!availabilityStore?.count)return true;if(await availabilityStore.count('availability:'+visitorKey(req),600)<=150)return true;return !!await deviceAccess.session(req).catch(()=>null);};
 const libraryApi=createLibraryApi({access:deviceAccess});
-const addonsLocalApi=createAddonsLocalApi({access:deviceAccess,deployed,health:providerHealth,...(deployed?{load:async()=>({latinobrid:process.env.CLB_LATINOBRID_MANIFEST,latadd:process.env.CLB_LATADD_MANIFEST})}:{})});
+const addonsLocalApi=createAddonsLocalApi({access:deviceAccess,deployed,health:providerHealth,...(deployed?{load:async()=>({latinobrid:process.env.CLB_LATINOBRID_MANIFEST,cinehack:process.env.CLB_CINEHACK_MANIFEST,latadd:process.env.CLB_LATADD_MANIFEST})}:{})});
 const availabilityApi=createAvailabilityApi({limiter:availabilityLimiter,excludedProviders:['latadd'],deployed,store:availabilityStore,namespace:()=>addonsLocalApi.cacheNamespace(),background:task=>deployed?waitUntil(task):void task,onError:()=>console.warn('No se pudo actualizar la caché compartida de disponibilidad.'),inspect:identity=>addonsLocalApi.inspect(identity),animeDetail:id=>invokeAvailability(animeApi,'/api/anime/detail?'+new URLSearchParams({id}),cinemeta)});
 if(!deployed)availabilityApi.start();
 import {withWebHeader} from './web-header.mjs';

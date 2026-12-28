@@ -8,7 +8,7 @@ import {publicRequest,readLimited,remoteURL,torboxMediaURL} from './addon-networ
 import {transportAudioTracks} from './mpegts-audio.mjs';
 
 const classicIds=new Set(JSON.parse(await readFile(new URL('./lacartoons-ids.json',import.meta.url),'utf8')).ids);
-export const addonProviders={latinobrid:{name:'Latinobrid · TorBox',homepage:'https://latinobrid.stremx.net/configure'},lacartoons:{name:'LACartoons · Clásicos',manifest:'https://stremio-lacartoons-h7ha.onrender.com/manifest.json',seriesOnly:true},deepflix:{name:'DeepFlix',manifest:'https://mg.homelabx.qzz.io/manifest.json'},latam:{name:'Addon Latam',homepage:'https://addonlatampagina.duckdns.org/'},latadd:{name:'LAT-ADD',homepage:'https://stremio-addons.net/addons/lat-add'}};
+export const addonProviders={latinobrid:{name:'Latinobrid · TorBox',homepage:'https://latinobrid.stremx.net/configure'},lacartoons:{name:'LACartoons · Clásicos',manifest:'https://stremio-lacartoons-h7ha.onrender.com/manifest.json',seriesOnly:true},deepflix:{name:'DeepFlix',manifest:'https://mg.homelabx.qzz.io/manifest.json'},latam:{name:'Addon Latam',homepage:'https://addonlatampagina.duckdns.org/'},latadd:{name:'LAT-ADD',homepage:'https://stremio-addons.net/addons/lat-add'},cinehack:{name:'CineHack TorBox',homepage:'https://stremio-addons.net/addons/cinehack-torbox'}};
 const privateFile=new URL('./work/addons-local/config.json',import.meta.url);
 const clean=(s,max=600)=>typeof s==='string'?s.replace(/https?:\/\/\S+/gi,'[enlace privado]').replace(/[\u0000-\u001f]/g,' ').slice(0,max):'';
 export function addonIdentity(p){const kind=p.get('kind'),id=p.get('id');if(!['movie','series'].includes(kind)||!/^tt\d{5,12}$/.test(id||''))throw Error('Se necesita una correspondencia IMDb para esta fuente.');if(kind==='movie')return {kind,id};const season=Number(p.get('season')),episode=Number(p.get('episode'));if(!p.has('season')||!p.has('episode')||!Number.isInteger(season)||season<0||season>1000||!Number.isInteger(episode)||episode<1||episode>10000)throw Error('Selecciona un episodio válido.');return {kind,id,season,episode};}
@@ -43,7 +43,7 @@ export function createAddonsLocalApi({access,deployed=false,health=healthy,reque
  const durationCache=new Map();
  async function deepflixDuration(media){if(media.ext!=='ts'||media.total<=media.head.length)return 0;const old=durationCache.get(media.url);if(old&&old.expires>now())return old.value;let up;try{const end=media.total-1,start=Math.max(0,media.total-262144);const r=await request(media.url,{headers:{Range:`bytes=${start}-${end}`},signal:AbortSignal.timeout(12000)});up=r.response;if(up.statusCode!==206||!deepflixHost(r.url.href))return 0;const value=tsDurationMs(media.head,await readLimited(up,262144));if(durationCache.size>=50)durationCache.delete(durationCache.keys().next().value);durationCache.set(media.url,{value,expires:now()+300000});return value;}catch{return 0;}finally{up?.destroy();}}
  async function configuration(){const data=await load();return data&&typeof data==='object'?data:{};}
- async function base(provider){if(deployed&&!['latinobrid','latadd','deepflix'].includes(provider))throw Error('Fuente no habilitada.');if(!Object.hasOwn(addonProviders,provider))throw Error('Complemento desconocido.');const value=addonProviders[provider].manifest||(await configuration())[provider];if(!value)throw Error('Primero guarda tu enlace personal en Configurar complementos.');return manifestBase(value);}
+ async function base(provider){if(deployed&&!['latinobrid','latadd','deepflix','cinehack'].includes(provider))throw Error('Fuente no habilitada.');if(!Object.hasOwn(addonProviders,provider))throw Error('Complemento desconocido.');const value=addonProviders[provider].manifest||(await configuration())[provider];if(!value)throw Error('Primero guarda tu enlace personal en Configurar complementos.');return manifestBase(value);}
  function acquire(priority){if(active<2){active++;return Promise.resolve();}if(slots.length>=32)return Promise.reject(Error('Hay demasiadas consultas en curso. Reintenta.'));return new Promise(resolve=>slots.push({resolve,priority}));}
  function release(){const preferred=slots.findIndex(s=>s.priority),next=slots.splice(preferred<0?0:preferred,1)[0];if(next)next.resolve();else active--;}
  async function rows(provider,identity,priority=true,refresh=false){if(provider==='lacartoons'&&(identity.kind!=='series'||!classicIds.has(identity.id)))return [];const origin=await base(provider),key=origin+streamPath(identity),previous=cache.get(key);if(!refresh&&previous&&previous.expires>now())return previous.rows;if(pending.has(key))return pending.get(key);
@@ -70,14 +70,16 @@ export function createAddonsLocalApi({access,deployed=false,health=healthy,reque
   if(action==='latadd-media'){await lataddRelay(req,res,p);return;}
   if(action==='media'){if(deployed){res.writeHead(404);res.end();return;}await relay(req,res,p);return;}
   try{
-   if(action==='status'){const config=await configuration(),authorized=access?!!await access.session(req):true;body={providers:Object.entries(addonProviders).filter(([id])=>!deployed||['latinobrid','latadd','deepflix'].includes(id)).map(([id,v])=>({id,name:v.name,configured:!!(v.manifest||config[id]),seriesOnly:v.seriesOnly===true,homepage:v.homepage||null,locked:(['latinobrid','latadd'].includes(id)||deployed&&id==='deepflix')&&!authorized}))};}
+   if(action==='status'){const config=await configuration(),authorized=access?!!await access.session(req):true;body={local:!deployed,providers:Object.entries(addonProviders).filter(([id])=>!deployed||['latinobrid','latadd','deepflix','cinehack'].includes(id)).map(([id,v])=>({id,name:v.name,configured:!!(v.manifest||config[id]),seriesOnly:v.seriesOnly===true,homepage:v.homepage||null,locked:(['latinobrid','latadd','cinehack'].includes(id)||deployed&&id==='deepflix')&&!authorized}))};}
    else if(action==='config'){
     if(deployed){status=403;throw Error('Configuración privada del servidor.');}
     if(req.method!=='POST'||req.headers?.origin!=='http://127.0.0.1:4173'||!String(req.headers['content-type']).startsWith('application/json')){status=403;throw Error('Guarda la configuración desde la web local 127.0.0.1:4173.');}
     if(access&&!await access.authorize(req,res,'admin'))return;if(saving){status=429;throw Error('Ya se está guardando una configuración.');}saving=true;
-    try{const data=JSON.parse((await readLimited(req,10000)).toString('utf8'));if(!['latinobrid','latam','latadd'].includes(data.provider)||typeof data.manifest!=='string')throw Error('Configuración no admitida.');const config=await configuration();if(data.manifest.trim()){const value=data.manifest.trim();manifestBase(value);const m=await json(value);if(!Array.isArray(m.resources)||!m.resources.some(r=>r==='stream'||r?.name==='stream'))throw Error('El manifest no anuncia opciones de vídeo.');config[data.provider]=value;}else delete config[data.provider];await save(config);cache.clear();body={saved:true};}finally{saving=false;}
+    try{const data=JSON.parse((await readLimited(req,10000)).toString('utf8'));if(!['latinobrid','latam','latadd','cinehack'].includes(data.provider)||typeof data.manifest!=='string')throw Error('Configuración no admitida.');const config=await configuration();if(data.manifest.trim()){const value=data.manifest.trim();manifestBase(value);
+    if(data.provider==='cinehack'&&new URL(value).host!=='addontb.cinehack.net')throw Error('Dominio de CineHack inválido.');
+    const m=await json(value);if(!Array.isArray(m.resources)||!m.resources.some(r=>r==='stream'||r?.name==='stream'))throw Error('El manifest no anuncia opciones de vídeo.');config[data.provider]=value;}else delete config[data.provider];await save(config);cache.clear();body={saved:true};}finally{saving=false;}
    }else if(action==='links'||action==='resolve'){
-    status=400;const identity=addonIdentity(p),provider=p.get('provider');if(!Object.hasOwn(addonProviders,provider))throw Error('Complemento desconocido.');status=200;if((['latinobrid','latadd'].includes(provider)||deployed&&provider==='deepflix')&&access&&!await access.authorize(req,res))return;const options=await rows(provider,identity,true,action==='links'&&p.get('renew')==='1');if(action==='links')body={sources:options.map(({url,...rest})=>rest),note:'Idioma y calidad anunciados por la fuente; pendientes de comprobar en el vídeo.'};else{const index=Number(p.get('index'));if(!p.has('index')||!Number.isInteger(index)||index<0||index>=options.length||!options[index].url){status=400;throw Error('Opción no compatible con esta prueba HTTP.');}if(p.has('variant')&&(options[index].key!==p.get('variant')||options.filter(r=>r.key===p.get('variant')).length!==1)){status=409;throw Error('La lista de archivos cambió. Vuelve a seleccionar una opción.');}if(deployed&&provider==='deepflix'){
+    status=400;const identity=addonIdentity(p),provider=p.get('provider');if(!Object.hasOwn(addonProviders,provider))throw Error('Complemento desconocido.');status=200;if((['latinobrid','latadd','cinehack'].includes(provider)||deployed&&provider==='deepflix')&&access&&!await access.authorize(req,res))return;const options=await rows(provider,identity,true,action==='links'&&p.get('renew')==='1');if(action==='links')body={sources:options.map(({url,...rest})=>rest),note:'Idioma y calidad anunciados por la fuente; pendientes de comprobar en el vídeo.'};else{const index=Number(p.get('index'));if(!p.has('index')||!Number.isInteger(index)||index<0||index>=options.length||!options[index].url){status=400;throw Error('Opción no compatible con esta prueba HTTP.');}if(p.has('variant')&&(options[index].key!==p.get('variant')||options.filter(r=>r.key===p.get('variant')).length!==1)){status=409;throw Error('La lista de archivos cambió. Vuelve a seleccionar una opción.');}if(deployed&&provider==='deepflix'){
      const media=await deepflixVideo(options[index].url),secret=deepflixSecret(await configuration());if(!secret)throw Error('Falta configurar la protección del servidor para DeepFlix.');const names={spa:'Español',jpn:'Japonés',eng:'Inglés',por:'Portugués'},language=[...new Set(media.tracks.map(t=>names[t.language]).filter(Boolean))].join(' / ');const durationMs=p.get('native')==='1'?await deepflixDuration(media):0;body={...(durationMs?{durationMs}:{}),url:p.get('native')==='1'?media.url:'/api/addons-local/deepflix-media?token='+sealLatadd(media.url,secret,req.clbAccess.id,now(),deepflixHost),ext:media.ext,title:options[index].title,localRelay:p.get('native')!=='1',audioTracks:media.tracks,...(language?{language}:{})};
     }else if(deployed&&provider==='latadd'){
      if(!lataddHost(options[index].url))throw Error('LAT-ADD no entregó un servidor admitido.');
@@ -88,17 +90,18 @@ export function createAddonsLocalApi({access,deployed=false,health=healthy,reque
      let selected=options[index];
      const providerHost=new URL(await base(provider)).hostname;
      for(let attempt=0;attempt<2;attempt++){
-      const {response:up,url:direct}=await request(selected.url,{headers:{Range:'bytes=0-1023',Origin:expectedOrigin},signal:AbortSignal.timeout(20000)});
+      const {response:up,url:direct}=await request(selected.url,{httpsOnly:provider==='cinehack',headers:{Range:'bytes=0-1023',Origin:expectedOrigin},signal:AbortSignal.timeout(20000)});
       let renew=false;
       try{
        if(![200,206].includes(up.statusCode))throw Error('El servidor de vídeo respondió HTTP '+up.statusCode+'. Vuelve a seleccionar el archivo.');
        if(!torboxMediaURL(direct.href)){
-        if(attempt===0&&direct.hostname===providerHost)renew=true;
+        if(attempt===0&&provider==='latinobrid'&&direct.hostname===providerHost)renew=true;
         else throw Error(direct.hostname===providerHost?'La fuente todavía no entregó el archivo de vídeo. Vuelve a intentarlo en unos momentos.':'El servidor de vídeo no pertenece a los dominios de TorBox admitidos ('+direct.hostname+').');
        }else{
         if(p.get('native')!=='1'&&!['*',expectedOrigin].includes(up.headers['access-control-allow-origin']))throw Error('El servidor de vídeo no permite reproducir desde esta web (CORS).');
         const chunk=await up[Symbol.asyncIterator]().next(),b=chunk.value||Buffer.alloc(0);
         const ext=b[0]===0x1a&&b[1]===0x45&&b[2]===0xdf&&b[3]===0xa3?'mkv':b.subarray(4,8).toString()==='ftyp'?'mp4':b[0]===0x47?'ts':undefined;
+        if(provider==='cinehack'&&!ext)throw Error('Formato no compatible.');
         body={url:direct.href,ext,title:selected.title,localRelay:false};
        }
       }finally{up.destroy();}
@@ -108,7 +111,15 @@ export function createAddonsLocalApi({access,deployed=false,health=healthy,reque
       if(matches.length!==1){status=409;throw Error('La lista de archivos cambió. Vuelve a seleccionar una opción.');}
       selected=matches[0];
      }
-    }else body={url:ticket(options[index].url,['latinobrid','latadd'].includes(provider)&&access?req.clbAccess.id:null),title:options[index].title,localRelay:true,...(provider==='deepflix'?{audioTracks:await probeAudio(options[index].url)}:{})};}
+    }else if(provider==='cinehack'){
+     const result=await request(options[index].url,{httpsOnly:true,headers:{Range:'bytes=0-1023'},signal:AbortSignal.timeout(15000)});
+     try{
+      if(!torboxMediaURL(result.url.href)||![200,206].includes(result.response.statusCode))throw Error('CineHack no entregó un archivo de TorBox compatible.');
+      const type=String(result.response.headers['content-type']||'');
+      if(!/^(video\/|application\/(octet-stream|mp4))/i.test(type))throw Error('Formato de CineHack no compatible.');
+      body={url:ticket(result.url.href,access?req.clbAccess.id:null),title:options[index].title,localRelay:true};
+     }finally{result.response.destroy();}
+    }else body={url:ticket(options[index].url,['latinobrid','latadd','cinehack'].includes(provider)&&access?req.clbAccess.id:null),title:options[index].title,localRelay:true,...(provider==='deepflix'?{audioTracks:await probeAudio(options[index].url)}:{})};}
    }else{status=404;throw Error('Ruta desconocida.');}
   }catch(error){if(status===200)status=502;body={error:action==='config'?'No se pudo guardar: comprueba que sea tu manifest HTTPS válido, accesible y con recurso stream.':action==='links'||action==='resolve'?clean(error.message):'No se pudo consultar la configuración local.'};}
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));
