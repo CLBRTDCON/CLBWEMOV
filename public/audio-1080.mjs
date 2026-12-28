@@ -16,7 +16,7 @@ async function json(path,signal){const r=await fetch(path,{signal});const data=a
 function identity(){const addon=new URL(location.href).searchParams.get('addon');const kind=$('media-kind').value,id=$('media-id').value.trim(),season=Number($('media-season').value),episode=Number($('media-episode').value);if(!(addon?/^tt\d{5,12}$/:/^[1-9]\d{0,11}$/).test(id)||!['movie','series'].includes(kind)||kind==='series'&&(!Number.isInteger(season)||season<0||season>1000||!Number.isInteger(episode)||episode<1||episode>10000))throw Error('CLB:Identidad o episodio inválido.');return new URLSearchParams({kind,id,...(kind==='series'?{season,episode}:{})});}
 function endpoint(action,params){const addon=new URL(location.href).searchParams.get('addon');const query=new URLSearchParams(params);if(addon)query.set('provider',addon);return (addon?'/api/addons-local/':'/api/catalognet/')+action+'?'+query;}
 document.addEventListener('securitypolicyviolation',event=>{if(event.blockedURI?.startsWith('blob')&&/script-src|worker-src/.test(event.effectiveDirective)){blockedPolicy=true;$('audio-status').textContent='La política de seguridad bloqueó el módulo de audio. Recarga la página para recibir la corrección.';}});
-async function open(source,title,id,signal,record=null,format,transportTracks=[]){
+async function open(source,title,id,signal,record=null,format,transportTracks=[],uhd=false){
  const mediaURL=new URL(source,location.href);let ext=['mkv','mp4','ts','webm','m3u8'].includes(format)?format:undefined;
  if(mediaURL.origin===new URL(location.href).origin&&mediaURL.pathname==='/api/addons-local/media'){
   const head=await fetch(mediaURL.href,{method:'HEAD',signal});
@@ -49,7 +49,7 @@ async function open(source,title,id,signal,record=null,format,transportTracks=[]
  engine.on('paused',()=>{if(id===generation)persistProgress();});
  engine.on('error',error=>{if(id===generation){lastEngineError=playbackFailure(error);$('audio-status').textContent='Error de AVPlayer: '+lastEngineError;if(!requestRecovery(lastEngineError)&&recoverAction)$('player-recover').hidden=false;}});
  void AVPlayer.audioContext?.resume()?.catch(()=>{});let timeout;try{await Promise.race([engine.load(mediaURL.href,{ext,http:{referrerPolicy:'no-referrer'}}),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('CLB:La fuente tardó más de 35 segundos en abrir. Vuelve a seleccionar una opción.')),35000);})]);}finally{clearTimeout(timeout);}if(id!==generation||signal.aborted)return;
- const streams=engine.getStreams();if(!supportedDimensions(streams))throw Error('CLB:El vídeo supera 1920×1080 o no se pudo comprobar su resolución. No se inicia en esta prueba.');
+ const streams=engine.getStreams();if(!supportedDimensions(streams,uhd))throw Error('CLB:Resolución fuera del límite de la opción elegida o desconocida. Vuelve a la ficha y elige otro archivo.');
  const choices=audioChoices(streams,transportTracks),spanish=choices.find(t=>/^(es|spa)(?:$|[-_])/.test(t.language))||spanishTrack(streams);
  let restoreAudioPicker=preferAudioOnStart(engine,spanish?.id);
  const audioSelect=$('player-audio'),audioLabel=$('player-audio-label');let manualAudio=false,firstAudioPlayback=true;
@@ -89,7 +89,7 @@ if(params.get('from')==='ficha'){
    if(!row||(!addon&&!within1080(row.quality)))throw Error('CLB:El archivo seleccionado ya no figura o cambió. Vuelve a la ficha.');
    if(addon){variant=row.key||variant;if(variant)query.set('variant',variant);}query.delete('renew');query.set('index',String(row.index));
    const result=await json(endpoint('resolve',query),signal);
-   if(id===generation)await open(result.url,addon?addonCard({...row,...(result.language?{language:result.language}:{})},original||{name:title},{id:addon},null).title:title+' · '+(row.quality||'Archivo'),id,signal,original?{item:original,index:row.index,provider:addon||'catalognet',variantKey:variant||'',episode:params.has('detailSeason')?{season:Number(params.get('detailSeason')),episode:Number(params.get('detailEpisode'))}:null}:null,result.ext,result.audioTracks);
+   if(id===generation)await open(result.url,addon?addonCard({...row,...(result.language?{language:result.language}:{})},original||{name:title},{id:addon},null).title:title+' · '+(row.quality||'Archivo'),id,signal,original?{item:original,index:row.index,provider:addon||'catalognet',variantKey:variant||'',episode:params.has('detailSeason')?{season:Number(params.get('detailSeason')),episode:Number(params.get('detailEpisode'))}:null}:null,result.ext,result.audioTracks,Boolean(addon&&addonCard(row,original||{},null,null).quality==='4K'));
   });
   recoverAction=addon?playSelected:null;playSelected();
  }

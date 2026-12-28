@@ -13,3 +13,11 @@ test('vendored Playrate handles callbacks after player reference disappears and 
 test('PNG attachments have a local decoder without changing the original video or audio codec',()=>{assert.match(wasmResource('decoder',61),/decode\/png(?:-atomic)?\.wasm$/);assert.match(wasmResource('decoder',27),/decode\/h264(?:-atomic)?\.wasm$/);assert.match(wasmResource('decoder',86056),/decode\/eac3(?:-atomic)?\.wasm$/);});
 
 test('player diagnostics preserve typed error codes and redact temporary video links',()=>{assert.equal(playbackFailure([{message:'Failed to fetch https://storage.example/movie?token=secret'}]),'Failed to fetch [enlace temporal]');assert.equal(playbackFailure(-5),'Código -5');assert.equal(playbackFailure({code:403}),'Código 403');assert.ok(playbackFailure(null).length>0);});
+
+test('UHD is opt-in and remains bounded by 3840 × 2160',()=>{
+ const video=(width,height)=>[{codecpar:{codecType:0,width,height}}];
+ assert.equal(supportedDimensions(video(3840,2160)),false);
+ assert.equal(supportedDimensions(video(3840,2160),true),true);
+ assert.equal(supportedDimensions(video(4096,2160),true),false);
+ assert.equal(supportedDimensions(video(3840,0),true),false);
+});

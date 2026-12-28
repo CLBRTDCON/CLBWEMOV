@@ -56,13 +56,24 @@ test('AVPlayer uses addon endpoint, same-origin ticket and Spanish audio with se
  assert.equal(calls.length,4);assert.ok(calls.slice(0,2).every(p=>p.startsWith('/api/addons-local/')&&p.includes('provider=deepflix')&&p.includes('id=tt1375666')));assert.equal(engine.source,'http://127.0.0.1:4173/api/addons-local/media?ticket=test');assert.equal(engine.options.ext,'mkv');assert.equal(engine.audio,1);assert.equal(engine.playing,true);assert.doesNotMatch(ids.get('audio-title').textContent,/undefined/);
 });
 test('automatic file panel ignores stale episode results and never queries unconfigured addons',async()=>{
- class Element{constructor(){this.children=[];this.value='';}append(...children){this.children.push(...children);}replaceChildren(){this.children=[];}}
- const ids=new Map(['local-addons','addons-status','addons-results','addons-save','addons-manifest','addons-config-status','addons-config-provider'].map(id=>[id,new Element()]));const document={getElementById:id=>ids.get(id),createElement:()=>new Element()};let selected={season:1,episode:1};const deferred=new Map(),requests=[];
+ class Element{constructor(){this.children=[];this.value='';}setAttribute(k,v){this[k]=v;}append(...children){this.children.push(...children);}replaceChildren(){this.children=[];}}
+ const ids=new Map(['local-addons','quality-options','addons-status','addons-results','addons-save','addons-manifest','addons-config-status','addons-config-provider'].map(id=>[id,new Element()]));const document={getElementById:id=>ids.get(id),createElement:()=>new Element()};let selected={season:1,episode:1};const deferred=new Map(),requests=[];
  const fetcher=async path=>{requests.push(path);if(path.endsWith('/status'))return{ok:true,json:async()=>({providers:[{id:'deepflix',configured:true},{id:'latam',configured:false},{id:'latadd',configured:false}]})};const ep=new URL(path,'http://local').searchParams.get('episode');return new Promise(resolve=>deferred.set(ep,resolve));};
  const options=installLocalAddons({document,fetch:fetcher,item:{kind:'series',section:'series',id:'tt0903747',name:'Breaking Bad'},info:{playbackType:'series',imdbId:'tt0903747'},episode:()=>selected});
  const first=options.refresh();await new Promise(setImmediate);selected={season:1,episode:2};const second=options.refresh();await new Promise(setImmediate);
  const result=title=>({ok:true,json:async()=>({sources:[{index:1,title:'Release with no size in title',name:'Latinobrid 4K'},{index:0,title,name:'DeepFlix'}]})});deferred.get('2')(result('Episode two 720p'));await second;deferred.get('1')(result('Episode one 720p'));await first;
- const links=ids.get('addons-results').children;assert.equal(links.length,1);assert.equal(new URL(links[0].href,'http://local').searchParams.get('episode'),'2');assert.ok(requests.every(path=>!path.includes('provider=latam')&&!path.includes('provider=latadd')));assert.match(ids.get('addons-status').textContent,/1 archivo/);options.dispose();
+ const links=ids.get('addons-results').children;
+ const [hd,full,uhd]=ids.get('quality-options').children;
+ assert.equal(full.disabled,true);
+ assert.equal(hd.disabled,false);
+ assert.equal(uhd.disabled,false);
+ assert.equal(links.length,2);
+ assert.equal(links[0].hidden,true);
+ assert.equal(links[1].hidden,false);
+ uhd.onclick();
+ assert.equal(links[0].hidden,false);
+ assert.equal(links[1].hidden,true);
+ assert.equal(new URL(links[0].href,'http://local').searchParams.get('episode'),'2');assert.ok(requests.every(path=>!path.includes('provider=latam')&&!path.includes('provider=latadd')));assert.match(ids.get('addons-status').textContent,/2 archivo/);options.dispose();
 });
 
 test('background catalogue checks queue behind two slots and foreground source selection takes priority',async()=>{
