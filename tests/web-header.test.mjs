@@ -10,7 +10,7 @@ test('web layouts share navigation and preserve hero, player return and mobile c
   assert.doesNotMatch(header,/CATALOG\/\/NET|Ajustes/);assert.match(header,/Documentales/);assert.match(header,/href="\/activar"[^>]*>Mi acceso<\/a>/);
   if(path==='/ficha')assert.match(html,/header class="hero"/);
   if(path==='/reproductor')assert.match(html,/nav id="player-return"/);
-  assert.doesNotMatch(header,/href="\/dramas"/);if(path==='/documentales'){assert.match(html,/id="doc-search"/);assert.match(html,/id="doc-year"/);assert.equal((html.match(/id="grid"/g)||[]).length,1);assert.doesNotMatch(html,/source-select|mobile\/app|microdramas/);}
+  assert.match(header,/href="\/dramas"/);if(path==='/documentales'){assert.match(html,/id="doc-search"/);assert.match(html,/id="doc-year"/);assert.equal((html.match(/id="grid"/g)||[]).length,1);assert.doesNotMatch(html,/source-select|mobile\/app|microdramas/);}
   if(['/','/series','/anime','/documentales'].includes(path))assert.match(html,/class="web-catalog-filters" hidden/);assert.match(header,/aria-label="Buscar en todo"/);assert.match(html,/href="\/premium.css"/);
  }
 });

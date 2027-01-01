@@ -119,17 +119,17 @@ test('web: preferencias españolas conservan correspondencia IMDb y bloqueo de c
  ctx.fetch=async()=>({ok:true,json:async()=>({id:'mal:62484',kind:'anime',malId:62484,imdbId:'tt35769369',tmdbId:'123',name:'Part 2',playbackType:'series',episodeSource:'Kitsu + AniList',episodes:[{season:1,episode:1,malEpisode:1,absoluteEpisode:14,sourceEpisode:14,name:'Uno'},{season:1,episode:2,name:'Próximo',upcoming:true}]})});
  await vm.runInContext("openShow({id:'mal:62484',name:'Part 2'})",ctx);
  vm.runInContext('play()',ctx);
- assert.match(ids.get('series-player').children[0].src,/vidsrc\.sh\/embed\/tv\/tt35769369\/1\/14/);
- assert.match(ids.get('series-player-status').textContent,/VidSrc.sh/);
+ assert.match(ids.get('series-player').children[0].src,/vidsrc\.to\/embed\/tv\/tt35769369\/1\/14/);
+ assert.match(ids.get('series-player-status').textContent,/VidSrc.to/);
  assert.equal(ids.get('episode-grid').querySelectorAll('button')[1].disabled,true);
  ids.get('series-language').value='castellano';ids.get('series-language').listeners.change();
- assert.equal(ids.get('series-provider').value,'facilito');
- assert.match(ids.get('series-player').children[0].src,/\/e\/serie\/123\/1\/14/);
+ assert.equal(ids.get('series-provider').value,'to');
+ assert.match(ids.get('series-player').children[0].src,/\/embed\/tv\/tt35769369\/1\/14/);
  assert.equal(Number(ids.get('episode').value),1);
  assert.match(ids.get('series-player-status').textContent,/no cambia automáticamente/);
  const movies=await desktop('movie');
  movies.ids.get('audio-preference').value='castellano';movies.ids.get('audio-preference').listeners.change();
- assert.equal(movies.ids.get('audio-preference').value,'castellano');assert.equal(movies.ids.get('provider').value,'facilito');
+ assert.equal(movies.ids.get('audio-preference').value,'castellano');assert.equal(movies.ids.get('provider').value,'to');
 });
 test('móvil: carga inicial y cambio a series muestran catálogo activo y plataforma',{timeout:1000},async()=>{
   const {ids,document}=dom(await read('mobile/index.html')),requests=[];
@@ -186,7 +186,7 @@ test('TV: inicia en México, abre señal directa, selecciona calidad y libera re
   assert.equal(ids.get('watch').hidden,false);assert.ok(requests.some(p=>p.includes('category=kids')));
   ids.get('stop').listeners.click();
 });
-test('Kids: arranca con cuatro estantes, abre serie protegida y respeta episodio siguiente',async()=>{
+test('Kids: arranca con cuatro estantes, evita proveedores sin protección y respeta episodio siguiente',async()=>{
   const {ids,document}=dom(await read('public/kids.html'));
   const movie={id:'tt0000001',kind:'movie',name:'Película familiar',year:2020,genres:['Family']};
   const show={id:'tt7678620',kind:'series',name:'Bluey',year:2018,genres:['Animation']};
@@ -197,8 +197,8 @@ test('Kids: arranca con cuatro estantes, abre serie protegida y respeta episodio
   ctx.candidates=(s,e,l,q)=>candidates(s,e,l,q,ctx.CineSources);
   vm.runInContext((await read('public/kids.js')).replace(/^import .*;\r?\n/gm,''),ctx);await new Promise(setImmediate);
   assert.ok(ids.get('kids-results').children.length>=4);assert.equal(ids.get('kids-results').children[0].children[0].children[0].textContent,'Últimos lanzamientos Kids');assert.equal(ids.get('surprise').disabled,false);
-  await vm.runInContext("open({id:'tt7678620',kind:'series',name:'Bluey'})",ctx);
-  assert.equal(ids.get('kids-player').children.length,1);assert.equal(ids.get('kids-player').children[0].attributes.sandbox,'allow-scripts allow-same-origin allow-presentation');
+  await vm.runInContext("open({id:'tt7678620',kind:'series',name:'Bluey'})",ctx);assert.equal(ids.get('kids-player').children.length,0);assert.match(ids.get('kids-player-status').textContent,/compatible/);
+  assert.equal(ids.get('kids-player').children.length,0);
   ids.get('kids-next').listeners.click();assert.equal(Number(ids.get('kids-episode').value),2);assert.equal(ids.get('kids-next').disabled,true);
   assert.equal(ids.get('block-popups').checked,true);ids.get('kids-close').listeners.click();assert.equal(ids.get('kids-player').children.length,0);
 });
@@ -366,7 +366,7 @@ test('móvil V0.61: K-dramas inicia por defecto, ReelShort retirado y estados ma
  ids.get('format').value='complete';ids.get('format').dispatchEvent({type:'change'});assert.equal(firstCard(ids.get('grid')),null);
  ids.get('format').value='partial';ids.get('format').dispatchEvent({type:'change'});assert.ok(firstCard(ids.get('grid')));
  ctx.location.origin='http://127.0.0.1:4173';await vm.runInContext(`open({id:'${id}',kind:'series',section:'drama',name:'Drama asiático'})`,ctx);assert.equal(ids.get('player').children.length,0);assert.match(ids.get('play-status').textContent,/identificador compatible/);
- fixture.tmdbId='123';await vm.runInContext(`open({id:'${id}',kind:'series',section:'drama',name:'Drama asiático'})`,ctx);assert.match(ids.get('player').children[0].src,/^https:\/\/cinesrc\.st\//);
+ fixture.tmdbId='123';await vm.runInContext(`open({id:'${id}',kind:'series',section:'drama',name:'Drama asiático'})`,ctx);assert.ok(ids.get('player').children.every(frame=>!frame.src.includes('cinesrc.st')));
 });
 
 
@@ -376,25 +376,25 @@ test('web: historial reabre capítulo exacto con política del proveedor y recha
  ctx.fetch=async()=>({ok:true,json:async()=>({id:show.id,name:show.name,kind:'series',tmdbId:'1396',playbackType:'series',episodes:[{season:2,episode:8,name:'Better Call Saul'},{season:2,episode:9,name:'4 Days Out'},{season:2,episode:10,name:'Future',upcoming:true}]})});
  await vm.runInContext("openShow({id:'tt0903747',name:'Breaking Bad'},{season:2,episode:8})",ctx);
  assert.equal(ids.get('series-catalog').hidden,true);assert.equal(ids.get('season').value,2);assert.equal(ids.get('episode').value,8);
- assert.match(ids.get('series-player').children[0].src,/\/e\/serie\/1396\/2\/8/);assert.equal(ids.get('series-player').children[0].attributes.sandbox,undefined);assert.match(ids.get('playback-protection').textContent,/Sin protección sandbox/);
+ assert.match(ids.get('series-player').children[0].src,/\/embed\/tv\/tt0903747\/2\/8/);assert.equal(ids.get('series-player').children[0].attributes.sandbox,undefined);assert.match(ids.get('playback-protection').textContent,/Sin protección sandbox/);
  assert.equal(tracked[0].item.section,'series');assert.equal(tracked[0].episode.episode,8);
  ids.get('series-close').listeners.click();assert.equal(ids.get('series-catalog').hidden,false);
  await vm.runInContext("openShow({id:'tt0903747',name:'Breaking Bad'},{season:8,episode:99})",ctx);
  assert.equal(ids.get('series-player').querySelectorAll('iframe').length,0);assert.equal(ids.get('episode-play').disabled,true);assert.match(ids.get('episode-status').textContent,/no está disponible/);
 });
 
-test('web: botón latino recupera FacilitoPlay conservando película y sin alterar protección de CineSrc',async()=>{
+test('web: botón latino no reactiva fuentes retiradas',async()=>{
  const {ids,ctx}=await desktop('movie');ids.get('movie-id').value='550';ids.get('movie-name').value='Fight Club';await ids.get('player-form').requestSubmit();
- assert.equal(ids.get('provider').value,'facilito');assert.equal(ids.get('player').children[0].attributes.sandbox,undefined);
- ids.get('retry-provider').listeners.click();await new Promise(setImmediate);assert.equal(ids.get('provider').value,'cinesrc');assert.equal(ids.get('player').children[0].attributes.sandbox,'allow-scripts allow-same-origin allow-presentation');
- ids.get('latino-player').listeners.click();await new Promise(setImmediate);assert.equal(ids.get('provider').value,'facilito');assert.match(ids.get('player').children[0].src,/facilitoplay/);assert.equal(ids.get('movie-id').value,'550');assert.equal(ids.get('audio-preference').value,'latino');assert.equal(ids.get('block-popups').checked,true);assert.match(ids.get('playback-protection').textContent,/Sin protección sandbox/);
+ assert.equal(ids.get('provider').value,'to');assert.equal(ids.get('player').children[0].attributes.sandbox,undefined);
+ ids.get('retry-provider').listeners.click();await new Promise(setImmediate);assert.equal(ids.get('provider').value,'to');
+ ids.get('latino-player').listeners.click();await new Promise(setImmediate);assert.equal(ids.get('provider').value,'to');assert.match(ids.get('player').children[0].src,/vidsrc\.to/);assert.equal(ids.get('movie-id').value,'550');assert.equal(ids.get('audio-preference').value,'latino');assert.equal(ids.get('block-popups').checked,true);assert.match(ids.get('playback-protection').textContent,/Sin protección sandbox/);
 });
 
-test('web: rotación y selectores solo ofrecen las cuatro fuentes reportadas funcionales',async()=>{
- const {ids}=await desktop('movie');assert.deepEqual(ids.get('provider').options.map(o=>o.value).sort(),['cinesrc','facilito','sh','to']);ids.get('movie-id').value='550';ids.get('movie-name').value='Fight Club';await ids.get('player-form').requestSubmit();
- const seen=new Set();for(let i=0;i<8;i++){const id=ids.get('provider').value;seen.add(id);assert.ok(['facilito','cinesrc','sh','to'].includes(id));assert.equal(ids.get('player').children[0].attributes.sandbox,id==='cinesrc'?'allow-scripts allow-same-origin allow-presentation':undefined);ids.get('retry-provider').listeners.click();await new Promise(setImmediate);}
- assert.equal(seen.size,4);
- const series=await desktop('series');assert.deepEqual(series.ids.get('series-provider').options.map(o=>o.value).sort(),['cinesrc','facilito','sh','to']);
+test('web: rotación y selectores solo ofrecen la fuente habilitada',async()=>{
+ const {ids}=await desktop('movie');assert.deepEqual(ids.get('provider').options.map(o=>o.value).sort(),['to']);ids.get('movie-id').value='550';ids.get('movie-name').value='Fight Club';await ids.get('player-form').requestSubmit();
+ const seen=new Set();for(let i=0;i<8;i++){const id=ids.get('provider').value;seen.add(id);assert.ok(['to'].includes(id));assert.equal(ids.get('player').children[0].attributes.sandbox,id==='cinesrc'?'allow-scripts allow-same-origin allow-presentation':undefined);ids.get('retry-provider').listeners.click();await new Promise(setImmediate);}
+ assert.equal(seen.size,1);
+ const series=await desktop('series');assert.deepEqual(series.ids.get('series-provider').options.map(o=>o.value).sort(),['to']);
 });
 
 
@@ -420,11 +420,11 @@ test('web: temporadas desplegables conservan selección exacta, capítulos bloqu
 
 
 test('web Anime: fuente inicial activa y cambio de idioma conserva identificadores compatibles',async()=>{
- const {ids,ctx}=await desktop('anime');assert.equal(ids.get('series-provider').value,'sh');assert.doesNotMatch(ids.get('playback-hint').textContent,/VidLink|VidFast/);
+ const {ids,ctx}=await desktop('anime');assert.equal(ids.get('series-provider').value,'to');assert.doesNotMatch(ids.get('playback-hint').textContent,/VidLink|VidFast/);
  ctx.fetch=async()=>({ok:true,json:async()=>({id:'mal:999990',kind:'anime',name:'Solo IMDb',imdbId:'tt1234567',tmdbId:null,episodes:[{season:1,episode:1,name:'Uno'}]})});
  await vm.runInContext("openShow({id:'mal:999990',name:'Solo IMDb'})",ctx);
- ids.get('series-language').value='latino';ids.get('series-language').listeners.change();assert.equal(ids.get('series-provider').value,'sh');assert.equal(ids.get('series-provider').options.find(o=>o.value==='facilito').disabled,true);
- vm.runInContext('play()',ctx);assert.match(ids.get('series-player').children[0].src,/vidsrc\.sh/);
+ ids.get('series-language').value='latino';ids.get('series-language').listeners.change();assert.equal(ids.get('series-provider').value,'to');assert.equal(ids.get('series-provider').options.some(o=>o.value==='facilito'),false);
+ vm.runInContext('play()',ctx);assert.match(ids.get('series-player').children[0].src,/vidsrc\.to/);
  ctx.fetch=async()=>({ok:true,json:async()=>({id:'mal:999991',kind:'anime',name:'Sin correspondencia',imdbId:null,tmdbId:null,episodes:[{season:1,episode:1,name:'Uno'}]})});
  await vm.runInContext("openShow({id:'mal:999991',name:'Sin correspondencia'})",ctx);assert.equal(ids.get('episode-play').disabled,true);assert.match(ids.get('series-player-status').textContent,/correspondencia/);assert.equal(ids.get('series-player').querySelectorAll('iframe').length,0);
 });
@@ -437,10 +437,10 @@ import{detailItem,detailURL,sourceContext}from'../public/ficha-core.mjs';import{
 async function detailScreen(requested={}){
  const {ids,document}=dom(await read('public/ficha.html')),requests=[];const item={id:'27205',kind:'movie',section:'movie',name:'Inception',...requested.item};const p=new URLSearchParams({clb:JSON.stringify(item),...requested.episode});const data=path=>{if(path.startsWith('/api/ficha/title'))return {name:item.name,description:'Sinopsis de prueba',tmdbId:item.id,imdbId:item.imdbId||(item.kind==='series'?'tt0903747':'tt1375666'),episodes:requested.episodes||[]};if(path==='/api/addons-local/status')return {providers:[{id:'deepflix',configured:true}]};if(path.startsWith('/api/addons-local/links?'))return {sources:[{index:0,title:'720p Latino',name:'DeepFlix'}]};if(path.startsWith('/api/ficha/availability'))return {state:'listed',message:'Listado por proveedor'};return {error:'Sin archivos'};};const ctx={document,URL,URLSearchParams,AbortController,AbortSignal,Date,Intl,setTimeout,clearTimeout,location:{href:'http://127.0.0.1:4173/ficha?'+p},localStorage:{getItem:()=>null,setItem(){}},createLibrary:()=>testLibrary(),installMobilePlayback,structuredClone,detailItem,history:{replaceState(){}},detailURL,sourceContext,within1080,installArchiveOptions,installLocalAddons,fetch:async path=>{requests.push(path);return {ok:!path.startsWith('/api/catalognet/'),status:path.startsWith('/api/catalognet/')?404:200,json:async()=>data(path)};},addEventListener(){}};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(await read('public/source-config.js'),ctx);const script=(await read('public/ficha.mjs')).replace(/^import .*;\r?\n/gm,'');vm.runInContext(script,ctx);await new Promise(setImmediate);return{ids,requests,ctx};
 }
-test('WEB: files with Spanish audio are queried automatically, without CATALOGNET or autoplay',async()=>{const{ids,requests}=await detailScreen();assert.equal(ids.get('detail-summary').textContent,'Sinopsis de prueba');assert.equal(ids.get('external-options').hidden,true);assert.equal(ids.get('detail-providers').children.length,0);assert.ok(ids.get('detail-providers').children.every(e=>!e.disabled));assert.equal(ids.get('addons-results').children.length,1);assert.match(ids.get('addons-status').textContent,/archivo/);assert.equal(requests.some(p=>p.startsWith('/api/catalognet/')),false);assert.equal(ids.get('detail-embed').children.length,0);assert.equal(requests.some(p=>p.includes('provider=sh')),false);});
+test('WEB: files with Spanish audio are queried automatically, without CATALOGNET or autoplay',async()=>{const{ids,requests}=await detailScreen();assert.equal(ids.get('detail-summary').textContent,'Sinopsis de prueba');assert.equal(ids.has('external-options'),false);assert.equal(ids.get('addons-results').children.length,1);assert.match(ids.get('addons-status').textContent,/archivo/);assert.equal(requests.some(p=>p.startsWith('/api/catalognet/')),false);assert.equal(ids.has('detail-embed'),false);assert.equal(requests.some(p=>p.includes('provider=sh')),false);});
 test('WEB: series sources use the explicitly requested episode, never a substitute',async()=>{const{requests}=await detailScreen({item:{kind:'series',section:'series'},episode:{season:'1',episode:'2'},episodes:[{season:1,episode:1,name:'First'},{season:1,episode:2,name:'Second'}]});const availability=requests.filter(p=>p.includes('/api/addons-local/links?'));assert.equal(availability.length,1);assert.ok(availability.every(p=>new URL(p,'http://local').searchParams.get('episode')==='2'));});
 
-test('WEB: CineSrc selection uses an actual provider URL and remembers the title without autoplay on detail load',async()=>{const {ids}=await detailScreen({item:{section:'kids'}});ids.get('detail-providers').children[0].onclick();const frame=ids.get('detail-embed').children[0];assert.match(frame.src,/^https:\/\/cinesrc\.st\/embed\/movie\/27205/);assert.equal(ids.get('embed-section').hidden,false);});
+test('WEB: Kids ofrece archivos sin servidores externos ni autoplay',async()=>{const {ids,requests}=await detailScreen({item:{section:'kids'}});assert.equal(ids.has('detail-providers'),false);assert.equal(ids.has('embed-section'),false);assert.equal(ids.get('addons-results').children.length,1);assert.ok(!requests.some(p=>p.includes('/api/ficha/availability')));});
 import{exactVariant,recoverablePlayback,supportedDimensions,wasmResource,spanishTrack,playbackFailure,audioChoices,preferAudioOnStart,selectedAudioValue}from'../public/audio-1080-core.mjs';
 test('WEB: AVPlayer resumes the exact saved file in milliseconds and persists seconds/completion',async()=>{
  const {ids,document}=dom(await read('public/audio-1080.html'));const library=testLibrary(),item={id:'27205',kind:'movie',section:'movie',name:'Inception'};library.remember(item,{provider:'catalognet',streamIndex:0,episode:null});library.progress(item,{position:10,duration:120,provider:'catalognet',streamIndex:0,episode:null,evidence:'file'});let engine;

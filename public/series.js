@@ -9,7 +9,7 @@ if (animePage) {
   $('series-genre-label').hidden=true;$('platform-picker').open=true;document.querySelector('.brand-section').textContent='anime'; document.title='CLB · Anime';
   $('series-catalog-title').textContent='Explora todo el anime';
   $('series-search').placeholder='Nombre de un anime…';
-  $('series-provider').value='sh';$('series-language').value='original';
+  $('series-provider').value='to';$('series-language').value='original';
   $('anime-format-label').hidden=false;
   $('playback-hint').textContent='Se solicita versión original con subtítulos en español cuando la fuente lo permite. Los servidores se habilitan según los identificadores disponibles. El idioma y la reproducción no están verificados; las entregas pueden tener fichas separadas.';
   document.querySelector('label.search-label').firstChild.textContent='Buscar anime en este catálogo';
@@ -122,7 +122,7 @@ function configureSources(preferLanguage=false){
   for(const option of $('series-provider').options){const config=CinePlayback.providers[option.value];option.disabled=!config||!CinePlayback.compatible(option.value)||(config.tmdb?!hasTmdb:!hasImdb);}
   const spanish=['latino','castellano'].includes($('series-language').value);
   if(preferLanguage||!$('series-provider').value||$('series-provider').selectedOptions[0]?.disabled){
-    const order=spanish?['facilito','sh','cinesrc','to']:['sh','cinesrc','to','facilito'];
+    const order=['to'];
     $('series-provider').value=order.find(id=>[...$('series-provider').options].some(option=>option.value===id&&!option.disabled))||'';
   }
   CinePlayback.configureQuality($('series-provider').value);

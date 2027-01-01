@@ -138,7 +138,7 @@ function stop() {
 }
 $('stop').addEventListener('click', () => {stop();$('catalog').scrollIntoView({behavior:'smooth',block:'start'});});
 $('audio-preference').addEventListener('change', () => {
-  $('provider').value = CinePlayback.preferredProvider(['latino','castellano'].includes($('audio-preference').value) ? 'facilito' : 'sh');
+  $('provider').value = 'to';
   $('provider').dispatchEvent(new Event('change'));
   if (active) {
     $('movie-id').value = active.id; $('movie-name').value = active.name;
@@ -189,7 +189,7 @@ $('retry-provider').addEventListener('click', () => {
   if (!active) return;
   const previous = {...active};
   $('movie-id').value = previous.id; $('movie-name').value = previous.name;
-  const order=['facilito','cinesrc','sh','to'].filter(id=>CinePlayback.compatible(id)&&!CinePlayback.providers[id].experimental);
+  const order=['to'].filter(id=>CinePlayback.compatible(id)&&!CinePlayback.providers[id].experimental);
   $('provider').value=order[(order.indexOf(previous.provider)+1)%order.length];
   $('provider').dispatchEvent(new Event('change'));
   $('player-form').requestSubmit();
@@ -213,10 +213,10 @@ $('export').addEventListener('click', () => {
 document.addEventListener('player-policy-change',()=>{if(active){$('movie-id').value=active.id;$('movie-name').value=active.name;$('player-form').requestSubmit();}});
 document.addEventListener('player-quality-change',()=>{if(active){$('movie-id').value=active.id;$('movie-name').value=active.name;$('player-form').requestSubmit();}});
 renderHistory();
-$('provider').value = 'facilito';
+$('provider').value = 'to';
 $('provider').dispatchEvent(new Event('change'));
 loadCatalog();
 
 window.CLBWeb?.connect({section:'movie',catalog:'catalog',actions:'.player-actions',open:item=>{webMovie=item;window.CLBWeb.setItem(item);$('movie-id').value=item.id;$('movie-name').value=item.name;$('player-form').requestSubmit();}});
 
-$('latino-player').addEventListener('click',()=>{if(!active)return;$('movie-id').value=active.id;$('movie-name').value=active.name;$('audio-preference').value='latino';$('provider').value='facilito';$('provider').dispatchEvent(new Event('change'));$('player-form').requestSubmit();});
+$('latino-player').addEventListener('click',()=>{if(!active)return;$('movie-id').value=active.id;$('movie-name').value=active.name;$('audio-preference').value='latino';$('provider').value='to';$('provider').dispatchEvent(new Event('change'));$('player-form').requestSubmit();});

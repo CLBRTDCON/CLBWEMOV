@@ -16,11 +16,11 @@ window.CinePlayback = (() => {
   }
   function protectedMode(){return document.getElementById('block-popups').checked;}
   function compatible(provider){return Object.hasOwn(providers,provider)&&providers[provider].webEnabled!==false;}
-  function preferredProvider(provider){return provider;}
+  function preferredProvider(provider){return compatible(provider)?provider:"to";}
   function sandboxed(provider){return compatible(provider)&&protectedMode()&&providers[provider].sandbox!==false;}
   function frame(provider,src,title) {
     if(!Object.hasOwn(providers,provider) || src.origin!==providers[provider].origin) throw new Error('Origen de reproductor no permitido.');
-    if(!compatible(provider))throw new Error('Esta fuente se retiró de la web tras las pruebas. Elige FacilitoPlay, CineSrc o VidSrc.sh/to.');
+    if(!compatible(provider))throw new Error('Esta fuente se retiró de la web tras las pruebas. Elige otra opción.');
     const iframe=document.createElement('iframe');
     iframe.title=title; iframe.src=globalThis.CineRecovery.decorate(src).href;
     iframe.allow='fullscreen; picture-in-picture; encrypted-media'; iframe.allowFullscreen=true;

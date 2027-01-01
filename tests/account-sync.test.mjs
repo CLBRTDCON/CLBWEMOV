@@ -16,3 +16,19 @@ test('sync outbox survives an offline reload and flushes once the device reconne
 test('switching accounts does not upload the previous account library into the next account',async()=>{const storage=disk(),one=randomUUID(),two=randomUUID();let current=one;const posted=[];const fetcher=async(path,options={})=>{if(path==='/api/access/status')return {ok:true,json:async()=>({authorized:true,account:{id:current,label:current}})};if(options.body){const input=JSON.parse(options.body);posted.push({account:current,count:input.operations.length});return {ok:true,json:async()=>({profileId:current,revision:1,serverTime:Date.now(),ack:input.operations.map(op=>op.id)})};}return {ok:true,json:async()=>({profileId:current,revision:0,serverTime:Date.now(),snapshot:{favorites:[],history:[]}})};};const lib=createLibrary({storage}),sync=createLibrarySync({library:lib,storage,fetcher});await sync.refresh();lib.toggle(item);current=two;await sync.refresh();assert.equal(posted.length,0);assert.equal(lib.favorites().length,0);sync.stop();});
 
 test('a favorite selected during the first account check is not lost when the cloud snapshot arrives',async()=>{const storage=disk(),id=randomUUID();let release;const waiting=new Promise(r=>release=r);let applied=0;const fetcher=async(path,options={})=>{if(path==='/api/access/status'){await waiting;return {ok:true,json:async()=>({authorized:true,account:{id,label:'Test'}})};}const input=JSON.parse(options.body);applied=input.operations.length;return {ok:true,json:async()=>({profileId:id,revision:1,serverTime:Date.now(),ack:input.operations.map(op=>op.id)})};};const lib=createLibrary({storage}),sync=createLibrarySync({library:lib,storage,fetcher});const task=sync.refresh();lib.toggle(item);release();await task;assert.equal(applied,1);assert.equal(lib.favorites().length,1);sync.stop();});
+
+test('calendar months clamp the last day and share expiry across devices',async()=>{
+ const f=await fixture();
+ f.tick(Date.UTC(2028,0,31,12)-f.clock());
+ f.admin=await f.call("login",{data:{password:"safe test password"}});const create=months=>f.call('create',{token:f.admin.token,data:{label:'Demo',maxDevices:2,months}});
+ for(const invalid of [0,13,1.5,'2'])assert.equal((await create(invalid)).status,400);
+ const code=(await create(1)).body.code;
+ const first=await f.call('redeem',{data:{code,label:'Web'}});
+ assert.equal(first.body.expires,Date.UTC(2028,1,29,12));
+ f.tick(86400000);
+ const second=await f.call('redeem',{data:{code,label:'Android'}});
+ assert.equal(second.body.expires,first.body.expires);
+ f.tick(first.body.expires-f.clock());
+ assert.equal((await f.call('status',{token:second.token})).body.authorized,false);
+});
+

@@ -225,7 +225,7 @@ function updateQuality(){
   if(selected?.kind==='anime')$('preferences-hint').textContent+=' Busca Latino primero y Castellano si no está disponible. Este selector expresa una preferencia: no confirma el doblaje ni cambia automáticamente las pistas del servidor.';
 }
 function remember(){if(watchItem)library.remember(watchItem,{episode:chosen(),language:$('language').value,quality:$('quality').value,streamIndex:selected?.playbackType==='file'?optionIndex:0});}
-function playbackOptions(){const pc=/^http:\/\/(?:localhost|127\.0\.0\.1):4173$/.test(location.origin);return candidates(selected,chosen(),$('language').value,$('quality').value).filter(o=>(!pc||!['facilito','sh','to','vidfast','vidlink'].includes(o.provider))&&(!tvEdition||!tvAvoidedProviders.has(o.provider)));}
+function playbackOptions(){const pc=/^http:\/\/(?:localhost|127\.0\.0\.1):4173$/.test(location.origin);return candidates(selected,chosen(),$('language').value,$('quality').value).filter(o=>!["facilito","cinesrc","sh"].includes(o.provider)&&(!pc||!['facilito','sh','to','vidfast','vidlink'].includes(o.provider))&&(!tvEdition||!tvAvoidedProviders.has(o.provider)));}
 function play(){
   if($('play').disabled)return;
   if(tvEdition)$('quality').value='auto';

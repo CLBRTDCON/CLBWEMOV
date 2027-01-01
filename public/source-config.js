@@ -27,12 +27,12 @@ globalThis.CineDataSaver=(()=>{
 })();
 globalThis.CineSources = (() => {
   const providers = {
-    facilito:{origin:'https://facilitoplay.com',tmdb:true,sandbox:false},
-    sh:{origin:'https://vidsrc.sh',tmdb:false,sandbox:false},
+    facilito:{origin:'https://facilitoplay.com',tmdb:true,sandbox:false,webEnabled:false},
+    sh:{origin:'https://vidsrc.sh',tmdb:false,sandbox:false,webEnabled:false},
     to:{origin:'https://vidsrc.to',tmdb:false,sandbox:false},
     vidlink:{origin:'https://vidlink.pro',tmdb:true,sandbox:true,webEnabled:false},
     vidfast:{origin:'https://vidfast.vc',tmdb:false,sandbox:true,webEnabled:false},
-    cinesrc:{origin:'https://cinesrc.st',tmdb:true,sandbox:true},
+    cinesrc:{origin:'https://cinesrc.st',tmdb:true,sandbox:true,webEnabled:false},
     // sandbox:true solicita protección; no certifica compatibilidad ni disponibilidad.
     vidking:{origin:'https://www.vidking.net',tmdb:true,sandbox:true,experimental:true,webOnly:true,webEnabled:false},
     vixsrc:{origin:'https://vixsrc.to',tmdb:true,sandbox:true,referrerPolicy:'origin',experimental:true,webOnly:true,webEnabled:false}

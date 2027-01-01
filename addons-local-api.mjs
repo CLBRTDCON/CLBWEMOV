@@ -119,7 +119,9 @@ export function createAddonsLocalApi({access,deployed=false,health=healthy,reque
       if(!torboxMediaURL(result.url.href)||![200,206].includes(result.response.statusCode))throw Error('CineHack no entregó un archivo de TorBox compatible.');
       const type=String(result.response.headers['content-type']||'');
       if(!/^(video\/|application\/(octet-stream|mp4))/i.test(type))throw Error('Formato de CineHack no compatible.');
-      body={url:ticket(result.url.href,access?req.clbAccess.id:null),title:options[index].title,localRelay:true};
+      body=p.get('native')==='1'
+       ?{url:result.url.href,title:options[index].title,localRelay:false}
+       :{url:ticket(result.url.href,access?req.clbAccess.id:null),title:options[index].title,localRelay:true};
      }finally{result.response.destroy();}
     }else body={url:ticket(options[index].url,['latinobrid','latadd','cinehack','hydra'].includes(provider)&&access?req.clbAccess.id:null),title:options[index].title,localRelay:true,...(provider==='deepflix'?{audioTracks:await probeAudio(options[index].url)}:{})};}
    }else{status=404;throw Error('Ruta desconocida.');}

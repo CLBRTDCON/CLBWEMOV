@@ -54,14 +54,18 @@ function qualitySelector(document,group){
  }};
 }
 export function installLocalAddons({item,info,episode,document=globalThis.document,fetch=globalThis.fetch}){
- const $=id=>document.getElementById(id),panel=$('local-addons');if(!panel||item.section==='kids'){if(panel)panel.hidden=true;return {refresh(){},dispose(){}};}
+ const $=id=>document.getElementById(id),panel=$('local-addons');if(!panel){if(panel)panel.hidden=true;return {refresh(){},dispose(){}};}
  const status=$('addons-status'),results=$('addons-results');let generation=0,controller;
  async function json(path,options={}){const r=await fetch(path,options),data=await r.json();if(!r.ok)throw Error(data.error||'No se pudo consultar la fuente.');return data;}
  async function refresh(){const own=++generation;controller?.abort();controller=new AbortController();const signal=controller.signal,context=addonContext(info,episode()),selected=episode();results.replaceChildren();
   const quality=qualitySelector(document,$('quality-options'));
-  if(!context){status.textContent='Sin correspondencia IMDb o sin episodio seleccionado. Puedes usar los reproductores de cada fuente.';return;}
+  if(!context){status.textContent='Sin correspondencia IMDb o sin episodio seleccionado.';return;}
   status.textContent='Buscando archivos disponibles…';let count=0,failed=0,locked=0;const pendingNames=new Set(),emptyNames=[],failedNames=[];const updateStatus=()=>{if(own!==generation)return;status.textContent=(count?count+' archivo(s) en total. Elige una calidad para ver sus opciones.':pendingNames.size?'Buscando archivos disponibles…':locked?'Activa tu cuenta para ver los archivos privados en este dispositivo.':failed?'No se pudo confirmar audio en español en todas las fuentes.':'Sin archivos con audio en español anunciado.')+(pendingNames.size?' Consultando '+[...pendingNames].join(', ')+'.':'')+(failed?' Sin respuesta: '+failedNames.join(', ')+'.':'')+(!pendingNames.size&&emptyNames.includes('LACartoons · Clásicos')?' LACartoons no ofreció archivos compatibles para este episodio.':'');};
-  try{const {providers}=await json('/api/addons-local/status',{signal});if(own!==generation)return;
+  try{const {providers,local}=await json('/api/addons-local/status',{signal});if(own!==generation)return;
+   if(local&&globalThis.location?.hostname==='127.0.0.1'&&location.port==='4173'){
+     const settings=document.querySelector('.personal-addon-settings');
+     if(settings)settings.hidden=false;
+   }
    const enabled=providers.filter(p=>p.configured&&(!p.seriesOnly||context.kind==='series'));for(const p of enabled)if(!p.locked)pendingNames.add(p.name||p.id);updateStatus();await Promise.all(enabled.map(async provider=>{
     if(provider.locked){locked++;if(locked>1){updateStatus();return;}const link=document.createElement('a');link.className='file-link';link.href='/activar?return='+encodeURIComponent(location.pathname+location.search);link.textContent='🔒 Activar cuenta en este dispositivo';results.append(link);updateStatus();return;}
     try{const data=await json('/api/addons-local/links?'+new URLSearchParams({...context,provider:provider.id}),{signal});if(own!==generation)return;if(!data.sources.length)emptyNames.push(provider.name||provider.id);
@@ -75,7 +79,7 @@ export function installLocalAddons({item,info,episode,document=globalThis.docume
     }catch(e){if(own!==generation||e.name==='AbortError')return;failed++;failedNames.push(provider.name||provider.id);}finally{pendingNames.delete(provider.name||provider.id);updateStatus();}
    }));
    updateStatus();
-  }catch(e){if(own===generation&&e.name!=='AbortError')status.textContent='No se pudieron consultar los archivos. Puedes usar los otros reproductores.';}
+  }catch(e){if(own===generation&&e.name!=='AbortError')status.textContent='No se pudieron consultar los archivos.';}
  }
  $('addons-save').onclick=async()=>{const input=$('addons-manifest'),button=$('addons-save'),note=$('addons-config-status');button.disabled=true;note.textContent='Comprobando manifest…';try{await json('/api/addons-local/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:$('addons-config-provider').value,manifest:input.value})});note.textContent='Configuración local guardada.';void refresh();}catch(e){note.textContent=e.message;}finally{input.value='';button.disabled=false;}};
  return {refresh,dispose(){generation++;controller?.abort();}};

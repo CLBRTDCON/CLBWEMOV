@@ -43,7 +43,7 @@ test('sandbox se aplica por proveedor; las excepciones se identifican explícita
   }
   assert.match(status.textContent,/Protección por proveedor/);
   toggle.checked=false; toggle.change();
-  assert.equal(api.frame('sh',api.url('sh','550'),'Test').attributes.sandbox,undefined);
+  assert.equal(api.frame('to',api.url('to','550'),'Test').attributes.sandbox,undefined);
   assert.match(status.textContent,/Modo compatible/);assert.deepEqual(events,['player-policy-change']);
 });
 
@@ -61,21 +61,24 @@ test('reproductor anime usa MAL y número absoluto con SUB, sin fallback a dobla
   assert.throws(()=>api.animeUrl('tt0280249',1));assert.throws(()=>api.animeUrl(223,0));
 });
 
-test('web: la preferencia latina mantiene FacilitoPlay y CineSrc conserva sandbox',()=>{
- const {api,toggle}=playback();assert.equal(api.preferredProvider('facilito'),'facilito');assert.equal(api.compatible('facilito'),true);
- assert.equal(api.frame('facilito',api.url('facilito','550'),'Test').attributes.sandbox,undefined);
- assert.ok(api.frame('cinesrc',api.url('cinesrc','550'),'Test').attributes.sandbox);assert.equal(toggle.checked,true);
- toggle.checked=false;assert.equal(api.sandboxed('cinesrc'),false);assert.equal(api.preferredProvider('facilito'),'facilito');
+test('web: las preferencias guardadas no reactivan servidores retirados',()=>{
+ const {api,toggle}=playback();
+ for(const id of ['facilito','cinesrc','sh']){
+  assert.equal(api.preferredProvider(id),'to');
+  assert.equal(api.compatible(id),false);
+  toggle.checked=false;
+  assert.throws(()=>api.frame(id,api.url(id,'550'),'Test'),/retiró de la web/);
+ }
 });
 
 test('Vidking: contrato documentado, TMDB, autoPlay correcto y sin saltos automáticos de capítulo',()=>{
  const {api}=playback();const movie=api.url('vidking','27205');assert.equal(movie.origin,'https://www.vidking.net');assert.equal(movie.pathname,'/embed/movie/27205');assert.equal(movie.searchParams.get('autoPlay'),'false');assert.equal(movie.searchParams.has('autoplay'),false);
  const episode=api.url('vidking','1396',2,8);assert.equal(episode.pathname,'/embed/tv/1396/2/8');assert.equal(episode.searchParams.get('nextEpisode'),'false');assert.equal(episode.searchParams.get('episodeSelector'),'false');assert.throws(()=>api.url('vidking','tt0903747',2,8));assert.equal(api.providers.vidking.experimental,true);assert.equal(api.providers.vidking.webOnly,true);
 });
-test('solo los cuatro proveedores reportados funcionales pueden abrir frames web',()=>{
- const {api}=playback();assert.deepEqual(Object.keys(api.providers).filter(api.compatible),['facilito','sh','to','cinesrc']);
+test('solo las fuentes habilitadas pueden abrir frames web',()=>{
+ const {api}=playback();assert.deepEqual(Object.keys(api.providers).filter(api.compatible),['to']);
  for(const id of ['vidlink','vidfast','vidking','vixsrc']){assert.equal(api.compatible(id),false);assert.throws(()=>api.frame(id,api.url(id,'550'),'Prueba'),/retiró de la web/);}
- assert.ok(api.frame('cinesrc',api.url('cinesrc','550'),'Prueba').attributes.sandbox);
+ assert.equal(api.compatible('cinesrc'),false);
 });
 test('VixSrc: preferencia de audio va separada de subtítulos y no inventa variante latino',()=>{
  const {api}=playback();const subsOnly=api.url('vixsrc','27205',undefined,undefined,'es','auto');assert.equal(subsOnly.searchParams.has('lang'),false);

@@ -50,9 +50,21 @@ export function createAccessApi({env=process.env,now=Date.now,store}={}){
      const requestedDevice=typeof input.deviceId==='string'&&/^[a-f0-9-]{32,36}$/i.test(input.deviceId)?input.deviceId:randomUUID(),platform=['web','android','tv'].includes(input.platform)?input.platform:'web';
      const accepted=await transaction(d=>{migrate(d);const c=d.codes[hash(code)];if(!c||c.revoked)throw Error('code');const account=d.accounts[c.accountId];if(!account||account.disabled)throw Error('code');
       const previous=d.sessions[existingId];if(previous?.accountId===account.id&&previous.expires>now())return {expires:previous.expires,accountId:account.id,reused:true};
-      if(c.used)throw Error('code');const active=Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===account.id&&s.expires>now());if(active.length>=account.maxDevices)throw Error('deviceLimit');
+      if(c.expires<=now()||c.used)throw Error('code');const active=Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===account.id&&s.expires>now());if(active.length>=account.maxDevices)throw Error('deviceLimit');
       if(Object.keys(d.sessions).length>=200)throw Error('capacity');
-      if(!account.expires||account.expires<=now())account.expires=now()+30*DAY;
+      if(!account.expires||account.expires<=now()){
+       const start=now();
+       account.months=c.months??null;
+       if(account.months){
+        const end=new Date(start);
+        const day=end.getUTCDate();
+        end.setUTCDate(1);
+        end.setUTCMonth(end.getUTCMonth()+account.months);
+        const last=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth()+1,0)).getUTCDate();
+        end.setUTCDate(Math.min(day,last));
+        account.expires=end.getTime();
+       }else account.expires=start+30*DAY;
+      }
       c.activatedAt||=now();c.expires=account.maxDevices>1?account.expires:c.expires;c.redemptions=(c.redemptions||0)+1;c.used=account.maxDevices===1;
       // A browser installation ID is not proof of an existing session: only its cookie avoids a new slot.
       d.sessions[tokenId]={role:'viewer',label,codeId:c.id,accountId:account.id,deviceId:requestedDevice,platform,created:now(),expires:account.expires};account.activations=(account.activations||0)+1;
@@ -65,15 +77,17 @@ export function createAccessApi({env=process.env,now=Date.now,store}={}){
      if(action==='create'){
       const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',code=Array.from(randomBytes(10),b=>alphabet[b%32]).join(''),id=randomUUID(),expires=now()+ACTIVATION_WINDOW;
       const label=String(input.label||'Mi cuenta').trim().slice(0,60),maxDevices=input.maxDevices===undefined?1:Number(input.maxDevices);
+      const months=input.months===undefined?null:input.months;
+      if(months!==null&&(!Number.isInteger(months)||months<1||months>12)){status=400;throw Error('months');}
       if(!Number.isInteger(maxDevices)||maxDevices<1||maxDevices>10){status=400;throw Error('devices');}
       if(input.accountId&&!/^[a-f0-9-]{36}$/i.test(input.accountId)){status=400;throw Error('account');}const accountId=input.accountId||randomUUID();
-      await transaction(d=>{migrate(d);if(Object.keys(d.codes).length>=100||Object.keys(d.accounts).length>=200&&!d.accounts[accountId])throw Error('capacity');if(input.accountId&&!Object.hasOwn(d.accounts,accountId))throw Error('account');const a=d.accounts[accountId]||{id:accountId,label,created:now(),expires:null,activations:0};const active=Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===accountId).length;if(maxDevices<active)throw Error('activeLimit');a.label=label;a.maxDevices=maxDevices;a.disabled=false;d.accounts[accountId]=a;d.codes[hash(code)]={id,accountId,label,created:now(),expires,used:false,maxDevices,redemptions:0};});result={code:code.slice(0,5)+'-'+code.slice(5),expires,accessDays:30,accountId,maxDevices};
+      await transaction(d=>{migrate(d);if(Object.keys(d.codes).length>=100||Object.keys(d.accounts).length>=200&&!d.accounts[accountId])throw Error('capacity');if(input.accountId&&!Object.hasOwn(d.accounts,accountId))throw Error('account');const a=d.accounts[accountId]||{id:accountId,label,created:now(),expires:null,activations:0};const active=Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===accountId).length;if(maxDevices<active)throw Error('activeLimit');a.label=label;a.maxDevices=maxDevices;a.disabled=false;d.accounts[accountId]=a;d.codes[hash(code)]={id,accountId,label,created:now(),expires,used:false,maxDevices,months,redemptions:0};});result={code:code.slice(0,5)+'-'+code.slice(5),expires,...(months?{months}:{accessDays:30}),accountId,maxDevices};
      }else if(action==='list')result=await transaction(d=>{migrate(d);return {codes:Object.values(d.codes).map(({id,label,expires,used,accountId,redemptions=0})=>({id,label,expires,used,accountId,redemptions,maxDevices:d.accounts[accountId]?.maxDevices||1})),accounts:Object.values(d.accounts).map(a=>({...a,activeDevices:Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===a.id).length})),devices:Object.entries(d.sessions).filter(([,s])=>s.role==='viewer').map(([id,{label,created,expires,accountId,platform}])=>({id,label,created,expires,accountId,platform}))};});
      else if(action==='revoke'){await transaction(d=>{if(typeof input.id!=='string')return;const s=d.sessions[input.id];if(s?.role==='viewer')delete d.sessions[input.id];for(const [key,c]of Object.entries(d.codes))if(c.id===input.id)delete d.codes[key];if(input.account===true&&Object.hasOwn(d.accounts,input.id)){d.accounts[input.id].disabled=true;for(const [key,s]of Object.entries(d.sessions))if(s.accountId===input.id)delete d.sessions[key];for(const [key,c]of Object.entries(d.codes))if(c.accountId===input.id)delete d.codes[key];}});result={ok:true};}
      else{status=404;throw Error('route');}
     }
    }
-  }catch(e){const messages={notConfigured:'Falta configurar el almacenamiento y el administrador de accesos.',origin:'Solicitud no permitida.',password:'Usa una contraseña de entre 8 y 128 caracteres.',setup:'La administración ya está configurada.',login:'Contraseña incorrecta.',rate:'Demasiados intentos. Espera diez minutos.',code:'Código inválido o vencido. Escribe también el nombre del dispositivo.',devices:'Elige entre 1 y 10 dispositivos.',deviceLimit:'Esta cuenta alcanzó su límite de dispositivos. Desvincula uno desde Administración.',activeLimit:'El cupo no puede ser menor que los dispositivos activos.',account:'La cuenta ya no existe.',capacity:'Límite de accesos alcanzado.'};if(status===200)status=['code','deviceLimit','devices','activeLimit','account'].includes(e.message)?400:503;result={error:messages[e.message]||'No se pudo completar la operación. Reintenta.'};}
+  }catch(e){const messages={notConfigured:'Falta configurar el almacenamiento y el administrador de accesos.',origin:'Solicitud no permitida.',password:'Usa una contraseña de entre 8 y 128 caracteres.',setup:'La administración ya está configurada.',login:'Contraseña incorrecta.',rate:'Demasiados intentos. Espera diez minutos.',code:'Código inválido o vencido. Escribe también el nombre del dispositivo.',months:'Elige entre 1 y 12 meses.',devices:'Elige entre 1 y 10 dispositivos.',deviceLimit:'Esta cuenta alcanzó su límite de dispositivos. Desvincula uno desde Administración.',activeLimit:'El cupo no puede ser menor que los dispositivos activos.',account:'La cuenta ya no existe.',capacity:'Límite de accesos alcanzado.'};if(status===200)status=['code','deviceLimit','devices','activeLimit','account'].includes(e.message)?400:503;result={error:messages[e.message]||'No se pudo completar la operación. Reintenta.'};}
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(result));
  }
  return {api,authorize,session};
