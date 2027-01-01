@@ -81,9 +81,29 @@ export function createAccessApi({env=process.env,now=Date.now,store}={}){
       if(months!==null&&(!Number.isInteger(months)||months<1||months>12)){status=400;throw Error('months');}
       if(!Number.isInteger(maxDevices)||maxDevices<1||maxDevices>10){status=400;throw Error('devices');}
       if(input.accountId&&!/^[a-f0-9-]{36}$/i.test(input.accountId)){status=400;throw Error('account');}const accountId=input.accountId||randomUUID();
-      await transaction(d=>{migrate(d);if(Object.keys(d.codes).length>=100||Object.keys(d.accounts).length>=200&&!d.accounts[accountId])throw Error('capacity');if(input.accountId&&!Object.hasOwn(d.accounts,accountId))throw Error('account');const a=d.accounts[accountId]||{id:accountId,label,created:now(),expires:null,activations:0};const active=Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===accountId).length;if(maxDevices<active)throw Error('activeLimit');a.label=label;a.maxDevices=maxDevices;a.disabled=false;d.accounts[accountId]=a;d.codes[hash(code)]={id,accountId,label,created:now(),expires,used:false,maxDevices,months,redemptions:0};});result={code:code.slice(0,5)+'-'+code.slice(5),expires,...(months?{months}:{accessDays:30}),accountId,maxDevices};
+      await transaction(d=>{migrate(d);if(Object.keys(d.codes).length>=100||Object.keys(d.accounts).length>=200&&!d.accounts[accountId])throw Error('capacity');if(input.accountId&&!Object.hasOwn(d.accounts,accountId))throw Error('account');if(input.accountId&&!Object.hasOwn(d.accounts,accountId)){status=400;throw Error('account');}const a=d.accounts[accountId]||{id:accountId,label,created:now(),expires:null,activations:0};const active=Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===accountId).length;if(maxDevices<active)throw Error('activeLimit');a.label=label;a.maxDevices=maxDevices;a.disabled=false;d.accounts[accountId]=a;d.codes[hash(code)]={id,accountId,label,created:now(),expires,used:false,maxDevices,months,redemptions:0};});result={code:code.slice(0,5)+'-'+code.slice(5),expires,...(months?{months}:{accessDays:30}),accountId,maxDevices};
      }else if(action==='list')result=await transaction(d=>{migrate(d);return {codes:Object.values(d.codes).map(({id,label,expires,used,accountId,redemptions=0})=>({id,label,expires,used,accountId,redemptions,maxDevices:d.accounts[accountId]?.maxDevices||1})),accounts:Object.values(d.accounts).map(a=>({...a,activeDevices:Object.values(d.sessions).filter(s=>s.role==='viewer'&&s.accountId===a.id).length})),devices:Object.entries(d.sessions).filter(([,s])=>s.role==='viewer').map(([id,{label,created,expires,accountId,platform}])=>({id,label,created,expires,accountId,platform}))};});
-     else if(action==='revoke'){await transaction(d=>{if(typeof input.id!=='string')return;const s=d.sessions[input.id];if(s?.role==='viewer')delete d.sessions[input.id];for(const [key,c]of Object.entries(d.codes))if(c.id===input.id)delete d.codes[key];if(input.account===true&&Object.hasOwn(d.accounts,input.id)){d.accounts[input.id].disabled=true;for(const [key,s]of Object.entries(d.sessions))if(s.accountId===input.id)delete d.sessions[key];for(const [key,c]of Object.entries(d.codes))if(c.accountId===input.id)delete d.codes[key];}});result={ok:true};}
+     else if(action==='revoke'||action==='delete-account'){
+      const deleting=action==='delete-account';
+      await transaction(d=>{
+       const id=input.id;
+       if(typeof id!=='string'){status=400;throw Error('account');}
+       if(deleting||input.account===true){
+        migrate(d);
+        if(!Object.hasOwn(d.accounts,id)){status=404;throw Error('account');}
+        for(const [key,session] of Object.entries(d.sessions))
+         if(session.role==='viewer'&&session.accountId===id)delete d.sessions[key];
+        for(const [key,code] of Object.entries(d.codes))
+         if(code.accountId===id)delete d.codes[key];
+        if(deleting)delete d.accounts[id];
+        else d.accounts[id].disabled=true;
+       }else{
+        if(d.sessions[id]?.role==='viewer')delete d.sessions[id];
+        for(const [key,code] of Object.entries(d.codes))if(code.id===id)delete d.codes[key];
+       }
+      });
+      result={ok:true};
+     }
      else{status=404;throw Error('route');}
     }
    }

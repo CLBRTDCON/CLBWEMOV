@@ -32,3 +32,23 @@ test('calendar months clamp the last day and share expiry across devices',async(
  assert.equal((await f.call('status',{token:second.token})).body.authorized,false);
 });
 
+
+test('Eliminar una cuenta exige administrador y retira solo sus sesiones y códigos',async()=>{
+ const f=await fixture(2);
+ const token=f.admin.token,id=f.code.body.accountId;
+ const viewer=await f.call('redeem',{data:{code:f.code.body.code,label:'TV'}});
+ const other=await f.call('create',{token,data:{label:'Familia',maxDevices:1}});
+ const remove=token=>f.call('delete-account',{token,data:{id}});
+ assert.equal((await remove(viewer.token)).status,401);
+ assert.equal((await remove(token)).status,200);
+ assert.equal((await remove(token)).status,404);
+ assert.equal((await request(f.library,'/api/library',{token:viewer.token})).status,401);
+ assert.equal((await f.call('redeem',{data:{code:f.code.body.code,label:'Celular'}})).status,400);
+ assert.equal((await f.call('create',{token,data:{accountId:id,label:'Familia',maxDevices:1}})).status,400);
+ const list=(await f.call('list',{token,data:{}})).body;
+ assert.deepEqual(list.accounts.map(a=>a.id),[other.body.accountId]);
+ assert.deepEqual(list.codes.map(c=>c.accountId),[other.body.accountId]);
+ assert.equal(list.devices.length,0);
+ await f.call('revoke',{token,data:{id:other.body.accountId,account:true}});
+ assert.equal((await f.call('delete-account',{token,data:{id:other.body.accountId}})).status,200);
+});
