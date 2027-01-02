@@ -1,4 +1,4 @@
-import {torboxConnectSources} from './addon-network.mjs';
+import {torboxConnectSources,torboxCdnDomains} from './addon-network.mjs';
 import {createLibraryApi} from './library-api.mjs';
 import {waitUntil} from '@vercel/functions';
 import {fileAvailabilityStore,redisAvailabilityStore} from './availability-store.mjs';
@@ -127,6 +127,7 @@ export const requestHandler = async (req, res) => {
     if(file[1]==='text/html'&&path!=='/samsung'&&file[0]!=='adult.html')content=Buffer.from(content.toString('utf8').replace('</head>','<link rel="stylesheet" href="/web-sources.css"><script src="/web-sources.mjs" type="module"></script></head>'));
     if(file[1]==='text/html'&&path!=='/samsung'&&!['adult.html','audio-1080.html'].includes(file[0]))content=Buffer.from(content.toString('utf8').replace('</head>','<link rel="stylesheet" href="/extension-notice.css"></head>').replace(/<body([^>]*)>/,'<body$1><aside class="clb-extension-notice" aria-label="Extensión opcional"><span>Mejora tu experiencia: bloquea pestañas emergentes de los proveedores.</span> <a href="/popup-guard.zip" download="CLB-Popup-Guard-1.1.0.zip">Descargar extensión</a> <small>Chrome, Edge y Brave · PC · instalación manual</small></aside>'));
     if(file[0]==='popup-guard.zip')res.setHeader('Content-Disposition','attachment; filename="CLB-Popup-Guard-1.1.0.zip"');
+    if(path==='/samsung')content=Buffer.from(content.toString('utf8').replace('<video id="video"', '<video data-cdns="'+torboxCdnDomains.join(' ')+'" id="video"'));
     const audioPage=file[0]==='audio-1080.html';
     const audioCsp="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' "+torboxConnectSources+" https://*.yandex.net https://*.yandex.ru https://*.yandex.com https://*.yandexusercontent.com; media-src 'self' blob:; worker-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     if(audioPage){res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Embedder-Policy','require-corp');}

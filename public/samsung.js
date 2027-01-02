@@ -150,6 +150,17 @@ function detail(item){
   });
  },function(msg){if(item.kind==='movie')files(item,null);else note(msg);});
 }
+function playableUrl(result){
+ if(typeof result.url!=='string')return false;
+ if(result.localRelay===true)return /^\/api\/addons-local\/(?:media|deepflix-media|latadd-media)\?/.test(result.url);
+ if(result.localRelay!==false)return false;
+ var link=document.createElement('a');
+ link.href=result.url;
+ if(link.protocol!=='https:'||link.username||link.password||link.port||link.hash)return false;
+ return (video.getAttribute('data-cdns')||'').split(' ').some(function(domain){
+  return domain&&link.hostname.endsWith('.'+domain);
+ });
+}
 function files(item,ep){
  var id=ep&&ep.imdbId||item.imdbId||item.id;
  if(!/^tt[0-9]{5,12}$/.test(id)){note('Este título no tiene identificador compatible.');return;}
@@ -170,8 +181,8 @@ function files(item,ep){
      row((quality?quality[0]:'Calidad sin indicar')+' · '+(/latino|latam/i.test(audio)?'Latino':'Español')+(size?' · '+size[0]:''),function(){
       note('Preparando vídeo…');
       request('/api/addons-local/resolve?'+url+'&index='+file.index+(file.key?'&variant='+encodeURIComponent(file.key):''),null,function(result){
-       if(!result.localRelay||!/^\/api\/addons-local\//.test(result.url)){note('Formato no compatible con el navegador.');return;}
-       play(result.url,{item:item,episode:ep,provider:p.id,variantKey:file.key,evidence:'file',streamIndex:file.index});
+       if(!playableUrl(result)){note('CLB no recibió una dirección de vídeo admitida.');return;}
+       play(result.url,{format:result.ext,item:item,episode:ep,provider:p.id,variantKey:file.key,evidence:'file',streamIndex:file.index});
       });
      });
     });finish();
@@ -196,10 +207,20 @@ function play(url,entry){
   var old=library.history.filter(function(r){return r.item.id===entry.item.id&&r.variantKey===entry.variantKey&&(!entry.episode||r.episode&&r.episode.season===entry.episode.season&&r.episode.episode===entry.episode.episode)&&!r.completed;})[0];
   if(old&&old.position<video.duration)video.currentTime=old.position;
  };
- var pending=video.play();if(pending)pending.catch(function(){if(!$('player').hidden)failed();});
+ var pending=video.play();if(pending)pending.catch(function(error){
+  if(!$('player').hidden&&error.name!=='AbortError')failed(error.name==='NotAllowedError'?'Pulsa Reproducir para iniciar el vídeo.':'');
+ });
  showControls();
 }
-function failed(){stop();note('La TV no pudo reproducir este archivo. Prueba otra calidad.');}
+function failed(message){
+ var code=video.error&&video.error.code;
+ var format=record&&record.format?(' ('+record.format.toUpperCase()+')'):'';
+ if(!message&&code===2)message='Se interrumpió la conexión con el vídeo. Vuelve a abrir el archivo.';
+ if(!message&&code===3)message='La TV no pudo decodificar el vídeo o el audio'+format+'.';
+ if(!message&&code===4)message='El navegador no pudo abrir este archivo'+format+'. Prueba otro enlace.';
+ if(message&&message.indexOf('Pulsa Reproducir')===0){toggle.textContent='Reproducir';showControls();return;}
+ stop();note(message||'No se pudo iniciar el vídeo. Prueba otro enlace.');
+}
 video.onerror=function(){if(!$('player').hidden)failed();};
 function progress(done){
  if(!record||!isFinite(video.duration)||!video.currentTime)return;
@@ -225,7 +246,7 @@ function showControls(){
 }
 function seek(delta){if(isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta));showControls();}
 button($('buttons'),'−30 s',function(){seek(-30);});
-var toggle=button($('buttons'),'Pausar',function(){if(video.paused)video.play();else video.pause();showControls();});
+var toggle=button($('buttons'),'Pausar',function(){if(video.paused){var pending=video.play();if(pending)pending.catch(function(){if(!$('player').hidden)failed();});}else video.pause();showControls();});
 video.onpause=function(){toggle.textContent='Reproducir';};video.onplay=function(){toggle.textContent='Pausar';};
 button($('buttons'),'+30 s',function(){seek(30);});
 button($('buttons'),'Volver',stop);
