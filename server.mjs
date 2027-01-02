@@ -55,6 +55,9 @@ files.set('/shared-cache-config.js',['shared-cache-config.js','text/javascript']
 files.set('/archive-options.mjs',['archive-options.mjs','text/javascript']);
 files.set('/genre-shelves.js',['genre-shelves.js','text/javascript']);
 for(const [route,file,type] of [['/biblioteca','biblioteca.html','text/html'],['/web-library.js','web-library.js','text/javascript'],['/web-library-core.mjs','web-library-core.mjs','text/javascript'],['/web-library.css','web-library.css','text/css']])files.set(route,[file,type]);
+files.set('/samsung',['samsung.html','text/html']);
+files.set('/samsung.js',['samsung.js','text/javascript']);
+files.set('/samsung.css',['samsung.css','text/css']);
 files.set('/dramas',['dramas.html','text/html']);
 for(const name of ['dramas.js','dramas.css','dramas.json',...Array.from({length:10},(_,i)=>'drama-'+i+'.jpg')]){
  const type=name.endsWith('.jpg')?'image/jpeg':name.endsWith('.json')?'application/json':name.endsWith('.css')?'text/css':'text/javascript';
@@ -87,6 +90,10 @@ for(const name of avAssets)files.set('/vendor/libmedia/'+name,['vendor/libmedia/
 import {publicMetadata} from './metadata-cache.mjs';
 export const requestHandler = async (req, res) => {
   if(!serveAccess(req,res))return;
+  if(req.method==='GET'&&req.url.split('?')[0]==='/'&&/SMART-TV|SmartTV|Tizen.*TV|TV.*Tizen/i.test(req.headers['user-agent']||'')){
+    res.writeHead(302,{Location:'/samsung','Cache-Control':'private, no-store',Vary:'User-Agent'});
+    res.end();return;
+  }
   publicMetadata(req,res);
   const removedPath=new URL(req.url,'http://clb.invalid').pathname;if(['/microdrama','/mobile/'].includes(removedPath)||removedPath.startsWith('/api/dramas/')||removedPath.startsWith('/api/microdramas/')){res.writeHead(410,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify({error:'La sección de dramas se retiró de CLB.'}));return;}
   if(req.url.startsWith('/api/platform-catalog?')){await platformCatalogApi(req,res);return;}
@@ -125,6 +132,6 @@ export const requestHandler = async (req, res) => {
     if(audioPage){res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Embedder-Policy','require-corp');}
     const mobileCsp="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src https: blob:; worker-src blob:; img-src 'self' https://image.tmdb.org https://images.metahub.space https://live.metahub.space https://m.media-amazon.com https://images.justwatch.com https://media.kitsu.app https://media.kitsu.io https://s4.anilist.co https://static.tvmaze.com https://episodes.metahub.space https://archive.org; frame-src https://vixsrc.to https://www.vidking.net https://vidsrc.to https://vidlink.pro https://vidfast.vc ; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     const adultCsp="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src https: blob:; worker-src blob:; img-src 'self' https://www.eporner.com https://*.eporner.com https://img.eporner.com; frame-src https://www.eporner.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-    await writeStatic(req,res,content, {'Content-Type': `${file[1]}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Security-Policy': audioPage?audioCsp:['ficha.html','catalognet.html','documentaries.html'].includes(file[0])?mobileCsp:file[0]==='adult.html'?adultCsp:file[0]==='tv.html' ? "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; worker-src blob:; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" : "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org https://images.metahub.space https://live.metahub.space https://m.media-amazon.com https://images.justwatch.com https://media.kitsu.app https://media.kitsu.io https://s4.anilist.co; frame-src https://vixsrc.to https://www.vidking.net https://vidsrc.to https://vidlink.pro https://vidfast.vc ; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"},file[0]);
+    await writeStatic(req,res,content, {'Content-Type': `${file[1]}; charset=utf-8`, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Security-Policy': audioPage?audioCsp:['samsung.html','ficha.html','catalognet.html','documentaries.html'].includes(file[0])?mobileCsp:file[0]==='adult.html'?adultCsp:file[0]==='tv.html' ? "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https:; media-src https: blob:; worker-src blob:; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" : "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org https://images.metahub.space https://live.metahub.space https://m.media-amazon.com https://images.justwatch.com https://media.kitsu.app https://media.kitsu.io https://s4.anilist.co; frame-src https://vixsrc.to https://www.vidking.net https://vidsrc.to https://vidlink.pro https://vidfast.vc ; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"},file[0]);
   } catch { res.writeHead(500); res.end('No se pudo leer el recurso local'); }
 };
